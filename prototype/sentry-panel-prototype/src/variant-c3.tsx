@@ -5,7 +5,7 @@
 // no Selects outside the Start worktree form, no Collapsibles anywhere.
 import {
   atom, read, set, update, shell,
-  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, List, ListItem,
+  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, List, ListItem, RelativeTime,
   Row, Select, Separator, Stack, Tab, Table, Tabs, Text, Textarea
 } from 'orca'
 import { AGENTS, CURRENT_REPO, CURRENT_WORKTREE, ME, compact, connections, renderPrompt, repos, worktreeName, type Issue } from './data'
@@ -18,6 +18,7 @@ const screen = atom<Screen>({ name: 'inbox' })
 const queue = atom('c3.queue', 'inbox', { persist: 'plugin' })
 const section = atom('trace')
 const skipped = atom<Record<string, number>>('c3.skipped', {}, { persist: 'plugin' })
+const lastSync = atom(Date.now() - 40_000)
 const notice = atom<{ text: string; before: Issue[]; skippedBefore: Record<string, number> } | null>(null)
 const commentDraft = atom('')
 const wt = atom({ name: '', agent: 'claude', prompt: '' })
@@ -30,10 +31,10 @@ const isSkipped = (i: Issue) => (read(skipped)[i.id] ?? 0) > Date.now()
 const PRIO = { high: 0, medium: 1, low: 2 } as const
 
 const QUEUES = [
-  { value: 'inbox', label: 'Inbox', match: (i: Issue) => isOpen(i) && (i.isNew || i.status === 'regressed' || !!i.escalating) && !i.assignee && !i.linkedWorktrees.length && !isSkipped(i) },
-  { value: 'mine', label: 'Mine', match: (i: Issue) => isOpen(i) && i.assignee === ME },
-  { value: 'linked', label: 'Linked', match: (i: Issue) => i.linkedWorktrees.includes(CURRENT_WORKTREE) },
-  { value: 'all', label: 'All', match: isOpen }
+  { value: 'inbox', label: 'Inbox', hint: 'New issues, regressions and escalations nobody has picked up · by priority', match: (i: Issue) => isOpen(i) && (i.isNew || i.status === 'regressed' || !!i.escalating) && !i.assignee && !i.linkedWorktrees.length && !isSkipped(i) },
+  { value: 'mine', label: 'Mine', hint: 'Assigned to you in Sentry · by priority', match: (i: Issue) => isOpen(i) && i.assignee === ME },
+  { value: 'linked', label: 'Linked', hint: `Linked to ${CURRENT_WORKTREE} · by priority`, match: (i: Issue) => i.linkedWorktrees.includes(CURRENT_WORKTREE) },
+  { value: 'all', label: 'All', hint: 'Every unresolved issue in this repo · by priority', match: isOpen }
 ]
 
 function items(q: string) {
@@ -110,6 +111,21 @@ export const VariantC3 = { name: 'Triage inbox v3 (strict)', render: () => {
 
 // ---- Inbox -----------------------------------------------------------------
 
+/** The same pills as the issue screen, so a row reads like a small issue. */
+function ReasonPills({ issue }: { issue: Issue }) {
+  const tone = issue.status === 'regressed' ? 'danger' : issue.escalating ? 'warning' : issue.isNew ? 'accent' : 'neutral'
+  return [
+    <Badge tone={tone}>{why(issue)}</Badge>,
+    issue.priority === 'high' ? <Badge tone="warning">high priority</Badge> : null,
+    issue.linkedWorktrees.includes(CURRENT_WORKTREE) ? <Badge tone="success">Linked here</Badge> : null
+  ]
+}
+
+function fileOf(i: Issue) {
+  const f = i.frames.find((x) => x.inApp)
+  return f ? `${f.file.split('/').pop()}:${f.line}` : i.culprit
+}
+
 function InboxScreen() {
   const q = read(queue)
   const list = items(q)
@@ -117,22 +133,29 @@ function InboxScreen() {
   return (
     <Stack gap="sm">
       <Header title={`Sentry · ${CURRENT_REPO}`} right={[
-        <IconButton icon="refresh" label="Refresh" size="sm" variant="ghost" />,
+        <IconButton icon="refresh" label="Refresh" size="sm" variant="ghost" onPress={() => set(lastSync, Date.now())} />,
         <IconButton icon="settings" label="Settings" size="sm" variant="ghost" onPress={() => set(screen, { name: 'settings' })} />
       ]} />
+      <Row gap="xs"><Text size="xs" muted>Updated</Text><RelativeTime at={read(lastSync)} format="short" muted /></Row>
       <Notice />
       <Tabs label="Queue" value={q} onChange={(v) => set(queue, v)}>
         {QUEUES.map((x) => (
           <Tab value={x.value} label={`${x.label} ${items(x.value).length}`}>
+            <Text size="xs" muted>{x.hint}</Text>
             {list.length ? (
               <List label={x.label}>
                 {list.map((i) => (
                   <ListItem
-                    icon={i.status === 'regressed' ? 'warning' : i.escalating ? 'zap' : i.isNew ? 'bell' : 'bug'}
                     title={i.title}
-                    description={`${why(i)} · ${i.shortId} · ${compact(i.events)} events · ${ago(i.lastSeen)}`}
                     onPress={() => { set(screen, { name: 'issue', id: i.id }); set(section, 'trace') }}
-                  />
+                  >
+                    <Stack gap="xs">
+                      <Row gap="xs" wrap>
+                        <ReasonPills issue={i} />
+                      </Row>
+                      <Text size="xs" muted truncate>{`${fileOf(i)} · ${compact(i.events)} events · ${ago(i.lastSeen)}`}</Text>
+                    </Stack>
+                  </ListItem>
                 ))}
               </List>
             ) : (
