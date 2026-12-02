@@ -23,3 +23,7 @@ _Avoid_: Tracked issue, assigned issue
 **Regression**:
 A Sentry issue that reappears after it was marked resolved.
 _Avoid_: Reopen, recurrence
+
+**On-merge action**:
+The per-repo choice of what happens to a worktree's unresolved Linked issues when that worktree's branch is merged: resolve them in the next release, resolve them now, or nothing.
+_Avoid_: Auto-resolve, merge hook
