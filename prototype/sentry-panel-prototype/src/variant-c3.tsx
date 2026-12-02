@@ -304,7 +304,7 @@ function StepsTab({ issue }: { issue: Issue }) {
 function InfoTable({ title, rows }: { title: string; rows: [string, string][] }) {
   return (
     <Table label={title}
-      columns={[{ key: 'k', label: title, width: 'md' }, { key: 'v', label: '', minWidth: 'md' }]}
+      columns={[{ key: 'k', label: title, width: 'md' }, { key: 'v', label: 'Value', minWidth: 'md' }]}
       rows={rows.map(([k, v], n) => ({ key: String(n), cells: { k, v } }))} />
   )
 }
