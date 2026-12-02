@@ -1,14 +1,14 @@
 // PROTOTYPE, throw away. Variant C3: the triage inbox with strict component discipline.
 // Rules: screens instead of fold-outs (Inbox → Issue → Start worktree, plus Settings);
 // every screen has the same header row; Tabs switch, Buttons act, a List lists;
-// one solid button per screen, every other action an outline button in one action bar;
+// one solid button per screen, every other action an outline button in one row of equals;
 // no Selects outside the Start worktree form, no Collapsibles anywhere.
 import {
   atom, read, set, update, shell,
-  Badge, Button, Callout, CodeView, EmptyState, Heading, IconButton, Input, KeyValue, List, ListItem,
-  Row, Select, Separator, Stack, Tab, Tabs, Text, Textarea
+  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, List, ListItem,
+  Row, Select, Separator, Stack, Tab, Table, Tabs, Text, Textarea
 } from 'orca'
-import { AGENTS, CURRENT_REPO, CURRENT_WORKTREE, ME, PROJECTS_WITH_RELEASES, compact, connections, renderPrompt, repos, worktreeName, type Issue } from './data'
+import { AGENTS, CURRENT_REPO, CURRENT_WORKTREE, ME, compact, connections, renderPrompt, repos, worktreeName, type Issue } from './data'
 import { ConnectionsSection, ReposSection, issues, triage } from './shared'
 
 // ---- State -----------------------------------------------------------------
@@ -17,7 +17,6 @@ type Screen = { name: 'inbox' } | { name: 'issue'; id: string } | { name: 'start
 const screen = atom<Screen>({ name: 'inbox' })
 const queue = atom('c3.queue', 'inbox', { persist: 'plugin' })
 const section = atom('trace')
-const moreActions = atom(false)
 const skipped = atom<Record<string, number>>('c3.skipped', {}, { persist: 'plugin' })
 const notice = atom<{ text: string; before: Issue[]; skippedBefore: Record<string, number> } | null>(null)
 const commentDraft = atom('')
@@ -61,7 +60,6 @@ function act(text: string, write: () => void, leave: boolean, issue: Issue) {
   const list = items(read(queue))
   const next = list[list.indexOf(issue) + 1] ?? list[list.indexOf(issue) - 1]
   write()
-  set(moreActions, false)
   if (leave) set(screen, next && next.id !== issue.id ? { name: 'issue', id: next.id } : { name: 'inbox' })
 }
 
@@ -131,7 +129,7 @@ function InboxScreen() {
                     icon={i.status === 'regressed' ? 'warning' : i.escalating ? 'zap' : i.isNew ? 'bell' : 'bug'}
                     title={i.title}
                     description={`${why(i)} · ${i.shortId} · ${compact(i.events)} events · ${ago(i.lastSeen)}`}
-                    onPress={() => { set(screen, { name: 'issue', id: i.id }); set(section, 'trace'); set(moreActions, false) }}
+                    onPress={() => { set(screen, { name: 'issue', id: i.id }); set(section, 'trace') }}
                   />
                 ))}
               </List>
@@ -151,14 +149,33 @@ function InboxScreen() {
 
 // ---- Issue -----------------------------------------------------------------
 
+const showFramework = atom(false)
+const openedFrame = atom<string | null>(null)
+
+function openFile(issue: Issue, f: Issue['frames'][number]) {
+  set(notice, { text: `Opened ${f.file}:${f.line} in ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })
+  set(openedFrame, `${issue.id}:${f.file}:${f.line}`)
+}
+
+/** One stat: small muted label above a larger value. */
+function Stat({ label, value, tone }: { label: string; value: string; tone?: 'danger' }) {
+  return (
+    <Box border radius="md" paddingX="sm" paddingY="xs">
+      <Stack gap="none">
+        <Text size="xs" muted>{label}</Text>
+        <Text size="md" weight="semibold" tone={tone} truncate>{value}</Text>
+      </Stack>
+    </Box>
+  )
+}
+
 function IssueScreen({ issue }: { issue: Issue }) {
   const list = items(read(queue))
   const idx = list.findIndex((i) => i.id === issue.id)
-  const go = (d: number) => { const n = list[idx + d]; if (n) { set(screen, { name: 'issue', id: n.id }); set(moreActions, false) } }
+  const go = (d: number) => { const n = list[idx + d]; if (n) set(screen, { name: 'issue', id: n.id }) }
   const linkedHere = issue.linkedWorktrees.includes(CURRENT_WORKTREE)
   const inbox = read(queue) === 'inbox'
-  const hasReleases = PROJECTS_WITH_RELEASES.includes(issue.project)
-  const frames = issue.frames.filter((f) => f.inApp)
+  const top = issue.frames.find((f) => f.inApp)
 
   return (
     <Stack gap="md">
@@ -166,74 +183,177 @@ function IssueScreen({ issue }: { issue: Issue }) {
         title={idx >= 0 ? `${idx + 1} of ${list.length}` : issue.shortId}
         back={() => set(screen, { name: 'inbox' })}
         right={[
+          <IconButton icon="open-external" label="Open in Sentry" size="sm" variant="ghost" onPress={() => shell.openExternal(`https://acme.sentry.io/issues/${issue.id}/`)} />,
           <IconButton icon="collapse" label="Previous issue" size="sm" variant="ghost" disabled={idx <= 0} onPress={() => go(-1)} />,
           <IconButton icon="next" label="Next issue" size="sm" variant="ghost" disabled={idx < 0 || idx >= list.length - 1} onPress={() => go(1)} />
         ]}
       />
       <Notice />
 
-      {/* Identity: what is it, why is it here. */}
+      {/* Identity: pills at a glance, then the title. */}
       <Stack gap="xs">
-        <Row gap="xs"><Badge tone={issue.status === 'regressed' ? 'danger' : issue.escalating ? 'warning' : 'accent'}>{why(issue)}</Badge>{linkedHere ? <Badge tone="success">Linked here</Badge> : null}</Row>
+        <Row gap="xs" wrap>
+          <Badge tone={issue.status === 'regressed' ? 'danger' : issue.escalating ? 'warning' : 'accent'}>{why(issue)}</Badge>
+          {issue.priority ? <Badge tone={issue.priority === 'high' ? 'danger' : 'neutral'}>{`${issue.priority} priority`}</Badge> : null}
+          <Badge>{issue.shortId}</Badge>
+          {linkedHere ? <Badge tone="success">Linked here</Badge> : null}
+        </Row>
         <Heading level={3}>{issue.title}</Heading>
-        <Text size="xs" muted>{`${issue.shortId} · ${compact(issue.events)} events · ${compact(issue.users)} users · ${ago(issue.lastSeen)} in ${issue.lastRelease}`}</Text>
-        {issue.status === 'regressed' && issue.resolvedIn ? <Text size="xs" tone="danger">{`Came back in ${issue.lastRelease} after being resolved in ${issue.resolvedIn}.`}</Text> : null}
       </Stack>
 
-      {/* The one action bar. */}
+      {/* Facts as their own block. */}
+      <Grid columns={2} gap="xs">
+        <Stat label="Events" value={compact(issue.events)} />
+        <Stat label="Users" value={compact(issue.users)} />
+        <Stat label="Last seen" value={ago(issue.lastSeen)} />
+        <Stat label="In release" value={issue.lastRelease.split('@')[1] ?? issue.lastRelease} />
+      </Grid>
+      {issue.status === 'regressed' && issue.resolvedIn ? (
+        <Callout tone="danger" icon="warning" title="Regression">
+          <Text size="sm">{`Came back in ${issue.lastRelease}, after it was resolved in ${issue.resolvedIn}.`}</Text>
+        </Callout>
+      ) : null}
+
+      {/* Actions: where to look, then what to do. One row of equals. */}
       <Stack gap="xs">
+        {top ? <Button variant="outline" icon="file" onPress={() => openFile(issue, top)}>{`Open ${top.file.split('/').pop()}:${top.line}`}</Button> : null}
         {linkedHere
           ? <Button tone="accent" icon="branch" onPress={() => set(notice, { text: `Switched to ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })}>{`Open ${CURRENT_WORKTREE}`}</Button>
           : <Button tone="accent" icon="branch" onPress={() => { set(wt, { name: worktreeName(issue), agent: read(wt).agent, prompt: renderPrompt(issue) }); set(screen, { name: 'start', id: issue.id }) }}>Fix in worktree</Button>}
-        {!read(moreActions) ? (
-          <Row gap="xs" wrap>
-            <Button size="sm" variant="outline" onPress={() => act(`Resolved ${issue.shortId}`, () => triage.resolve(issue, 'now'), true, issue)}>Resolve</Button>
-            <Button size="sm" variant="outline" onPress={() => act(`Archived ${issue.shortId} until it escalates`, () => triage.archive(issue, 'archived_until_escalating'), true, issue)}>Archive</Button>
-            <Button size="sm" variant="outline" disabled={issue.assignee === ME} onPress={() => act(`Assigned ${issue.shortId} to you`, () => triage.assign(issue, ME), inbox, issue)}>Take</Button>
-            <Button size="sm" variant="outline" onPress={() => act(`Skipped ${issue.shortId} for a day`, () => update(skipped, (s) => ({ ...s, [issue.id]: Date.now() + DAY })), inbox, issue)}>Skip</Button>
-            <Button size="sm" variant="outline" onPress={() => set(moreActions, true)}>More</Button>
-          </Row>
-        ) : (
-          <Row gap="xs" wrap>
-            {hasReleases ? <Button size="sm" variant="outline" onPress={() => act(`Resolved ${issue.shortId} in the next release`, () => triage.resolve(issue, 'next'), true, issue)}>Resolve next release</Button> : null}
-            <Button size="sm" variant="outline" onPress={() => act(`Archived ${issue.shortId} for good`, () => triage.archive(issue, 'archived_forever'), true, issue)}>Archive for good</Button>
-            <Button size="sm" variant="outline" onPress={() => act(`${linkedHere ? 'Unlinked' : 'Linked'} ${issue.shortId}`, () => triage.link(issue), inbox && !linkedHere, issue)}>{linkedHere ? 'Unlink' : 'Link here'}</Button>
-            <Button size="sm" variant="outline" onPress={() => shell.openExternal(`https://acme.sentry.io/issues/${issue.id}/`)}>Open in Sentry</Button>
-            <Button size="sm" variant="outline" onPress={() => set(moreActions, false)}>Less</Button>
-          </Row>
-        )}
+        <Grid columns={4} gap="xs">
+          <Button size="sm" variant="outline" onPress={() => act(`Resolved ${issue.shortId}`, () => triage.resolve(issue, 'now'), true, issue)}>Resolve</Button>
+          <Button size="sm" variant="outline" onPress={() => act(`Archived ${issue.shortId} until it escalates`, () => triage.archive(issue, 'archived_until_escalating'), true, issue)}>Archive</Button>
+          <Button size="sm" variant="outline" disabled={issue.assignee === ME} onPress={() => act(`Assigned ${issue.shortId} to you`, () => triage.assign(issue, ME), inbox, issue)}>Take</Button>
+          <Button size="sm" variant="outline" onPress={() => act(`Skipped ${issue.shortId} for a day`, () => update(skipped, (s) => ({ ...s, [issue.id]: Date.now() + DAY })), inbox, issue)}>Skip</Button>
+        </Grid>
       </Stack>
 
       <Separator />
 
-      {/* Evidence: one tab strip, nothing folded. */}
       <Tabs label="Details" value={read(section)} onChange={(v) => set(section, v)}>
-        <Tab value="trace" label="Trace">
-          <CodeView language="text" maxHeight="lg"
-            code={(frames.length ? frames : issue.frames).map((f) => `${f.fn}  ${f.file}:${f.line}${f.context ? `\n    ${f.context}` : ''}`).join('\n')
-              + (issue.frames.length > frames.length ? `\n\n+ ${issue.frames.length - frames.length} framework frames` : '')} />
-        </Tab>
-        <Tab value="crumbs" label="Steps">
-          {issue.breadcrumbs.length ? <CodeView language="text" maxHeight="lg" code={issue.breadcrumbs.join('\n')} /> : <Text size="xs" muted>No breadcrumbs on this event.</Text>}
-        </Tab>
-        <Tab value="info" label="Info">
-          <KeyValue items={[
-            { label: 'Culprit', value: issue.culprit },
-            { label: 'Project', value: issue.project },
-            { label: 'First seen', value: `${ago(issue.firstSeen)} in ${issue.firstRelease}` },
-            { label: 'Assignee', value: issue.assignee ?? 'Nobody' },
-            { label: 'Worktrees', value: issue.linkedWorktrees.join(', ') || 'None' },
-            ...issue.tags.map((t) => ({ label: t.key, value: t.value }))
-          ]} />
-        </Tab>
-        <Tab value="comments" label={`Notes ${issue.comments.length}`}>
-          <Stack gap="sm">
-            {issue.comments.length ? <List label="Comments">{issue.comments.map((c) => <ListItem title={c.who} description={c.text} />)}</List> : null}
-            <Textarea label="Comment" labelHidden placeholder="Add a comment to the Sentry issue…" rows={2} value={read(commentDraft)} onChange={(v) => set(commentDraft, v)} />
-            <Row justify="end"><Button size="sm" variant="outline" disabled={!read(commentDraft).trim()} onPress={() => { act('Comment posted', () => triage.comment(issue, read(commentDraft)), false, issue); set(commentDraft, '') }}>Post</Button></Row>
-          </Stack>
-        </Tab>
+        <Tab value="trace" label="Trace"><TraceTab issue={issue} /></Tab>
+        <Tab value="crumbs" label="Steps"><StepsTab issue={issue} /></Tab>
+        <Tab value="info" label="Info"><InfoTab issue={issue} /></Tab>
+        <Tab value="activity" label={`Activity ${issue.comments.length || ''}`.trim()}><ActivityTab issue={issue} /></Tab>
       </Tabs>
+    </Stack>
+  )
+}
+
+/** Trace: the exception, then frames newest first; in-app frames open in the worktree. */
+function TraceTab({ issue }: { issue: Issue }) {
+  const [type, ...rest] = issue.title.split(': ')
+  const frames = read(showFramework) ? issue.frames : issue.frames.filter((f) => f.inApp)
+  const hidden = issue.frames.length - issue.frames.filter((f) => f.inApp).length
+  const open = read(openedFrame)
+  return (
+    <Stack gap="sm">
+      <Stack gap="none">
+        <Text weight="semibold" tone="danger">{type}</Text>
+        <Text size="sm">{rest.join(': ') || issue.title}</Text>
+        <Text size="xs" muted>{`in ${issue.culprit}`}</Text>
+      </Stack>
+      <List label="Frames">
+        {frames.map((f) => (
+          <ListItem
+            icon={f.inApp ? 'file' : 'package'}
+            title={`${f.fn}()`}
+            description={`${f.file}:${f.line}`}
+            current={open === `${issue.id}:${f.file}:${f.line}`}
+            disabled={!f.inApp}
+            onPress={f.inApp ? () => openFile(issue, f) : undefined}
+          />
+        ))}
+      </List>
+      {frames.filter((f) => f.context).length ? (
+        <CodeView label="Source at the top in-app frame" language="typescript" lineNumbers={false}
+          code={(frames.find((f) => f.inApp && f.context) ?? frames[0]).context!} />
+      ) : null}
+      <Row justify="between">
+        <Text size="xs" muted>{hidden ? `${hidden} framework frames ${read(showFramework) ? 'shown' : 'hidden'}` : 'All frames are in-app'}</Text>
+        {hidden ? <Button size="xs" variant="ghost" onPress={() => set(showFramework, !read(showFramework))}>{read(showFramework) ? 'Hide framework' : 'Show framework'}</Button> : null}
+      </Row>
+    </Stack>
+  )
+}
+
+/** Steps: breadcrumbs as a timeline table, the error last. */
+function StepsTab({ issue }: { issue: Issue }) {
+  if (!issue.breadcrumbs.length) return <EmptyState icon="activity" title="No steps recorded" description="This event has no breadcrumbs." />
+  const rows = issue.breadcrumbs.map((b, n) => {
+    const [time, type, ...msg] = b.split(' ')
+    return { key: String(n), cells: { time, type, message: msg.join(' ') } }
+  })
+  return (
+    <Stack gap="xs">
+      <Table label="Breadcrumbs" maxHeight="lg"
+        columns={[
+          { key: 'time', label: 'Time', width: 'sm' },
+          { key: 'type', label: 'Type', width: 'sm', hideBelow: 'sm' },
+          { key: 'message', label: 'What happened', minWidth: 'md' }
+        ]}
+        rows={rows} />
+      <Text size="xs" muted>Oldest first. The last step is the error itself.</Text>
+    </Stack>
+  )
+}
+
+/** Info: grouped facts, plus where this issue is being worked on. */
+function InfoTab({ issue }: { issue: Issue }) {
+  const linkedHere = issue.linkedWorktrees.includes(CURRENT_WORKTREE)
+  return (
+    <Stack gap="md">
+      <KeyValue label="History" items={[
+        { label: 'First seen', value: `${ago(issue.firstSeen)} in ${issue.firstRelease}` },
+        { label: 'Last seen', value: `${ago(issue.lastSeen)} in ${issue.lastRelease}` },
+        ...(issue.resolvedIn ? [{ label: 'Resolved in', value: issue.resolvedIn }] : []),
+        { label: 'Status', value: why(issue) }
+      ]} />
+      <KeyValue label="Where" items={[
+        { label: 'Project', value: issue.project },
+        { label: 'Culprit', value: issue.culprit, code: true },
+        { label: 'Level', value: issue.level },
+        { label: 'Environment', value: issue.tags.find((t) => t.key === 'environment')?.value ?? 'production' }
+      ]} />
+      {issue.tags.filter((t) => t.key !== 'environment').length ? (
+        <KeyValue label="Tags" items={issue.tags.filter((t) => t.key !== 'environment').map((t) => ({ label: t.key, value: t.value }))} />
+      ) : null}
+      <Stack gap="xs">
+        <KeyValue label="Ownership" items={[
+          { label: 'Assignee', value: issue.assignee ?? 'Nobody' },
+          { label: 'Worktrees', value: issue.linkedWorktrees.join(', ') || 'None' }
+        ]} />
+        <Row justify="end">
+          <Button size="sm" variant="outline" icon="link" onPress={() => act(`${linkedHere ? 'Unlinked' : 'Linked'} ${issue.shortId} ${linkedHere ? 'from' : 'to'} ${CURRENT_WORKTREE}`, () => triage.link(issue), false, issue)}>
+            {linkedHere ? `Unlink from ${CURRENT_WORKTREE}` : `Link to ${CURRENT_WORKTREE}`}
+          </Button>
+        </Row>
+      </Stack>
+    </Stack>
+  )
+}
+
+/** Activity: what happened to the issue in Sentry, comments included, newest first. */
+function ActivityTab({ issue }: { issue: Issue }) {
+  const events: { at: number; icon: any; title: string; description: string }[] = [
+    { at: issue.firstSeen, icon: 'flag', title: 'First seen', description: `in ${issue.firstRelease}` },
+    ...(issue.resolvedIn ? [
+      { at: issue.firstSeen + (issue.lastSeen - issue.firstSeen) * 0.6, icon: 'check' as const, title: 'Resolved', description: `in ${issue.resolvedIn}` },
+      { at: issue.lastSeen - 3_600_000, icon: 'warning' as const, title: 'Regressed', description: `came back in ${issue.lastRelease}` }
+    ] : []),
+    ...(issue.assignee ? [{ at: issue.firstSeen + 3_600_000, icon: 'agent' as const, title: `Assigned to ${issue.assignee}`, description: '' }] : []),
+    ...issue.linkedWorktrees.map((w) => ({ at: Date.now() - 7_200_000, icon: 'branch' as const, title: `Linked to ${w}`, description: 'in Orca' })),
+    ...issue.comments.map((c) => ({ at: c.at, icon: 'edit' as const, title: c.who, description: c.text }))
+  ].sort((a, b) => b.at - a.at)
+  return (
+    <Stack gap="sm">
+      <Textarea label="Comment" labelHidden placeholder="Comment on this Sentry issue…" rows={2} value={read(commentDraft)} onChange={(v) => set(commentDraft, v)} />
+      <Row justify="end">
+        <Button size="sm" variant="outline" disabled={!read(commentDraft).trim()} onPress={() => { act('Comment posted to Sentry', () => triage.comment(issue, read(commentDraft)), false, issue); set(commentDraft, '') }}>Comment</Button>
+      </Row>
+      <List label="Activity">
+        {events.map((e) => <ListItem icon={e.icon} title={e.title} description={`${e.description}${e.description ? ' · ' : ''}${ago(e.at)}`} />)}
+      </List>
     </Stack>
   )
 }
