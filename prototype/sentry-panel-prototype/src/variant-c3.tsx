@@ -5,7 +5,7 @@
 // no Selects outside the Start worktree form, no Collapsibles anywhere.
 import {
   atom, read, set, update, shell,
-  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, List, ListItem,
+  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, Link, List, ListItem,
   Row, Select, Separator, Stack, Tab, Table, Tabs, Text, Textarea
 } from 'orca'
 import { AGENTS, CURRENT_REPO, CURRENT_WORKTREE, ME, compact, connections, renderPrompt, repos, worktreeName, type Issue } from './data'
@@ -65,12 +65,14 @@ function act(text: string, write: () => void, leave: boolean, issue: Issue) {
 
 // ---- Shared frame ----------------------------------------------------------
 
+const toInbox = () => set(screen, { name: 'inbox' })
+
 /** The one header shape every screen uses. */
 function Header({ title, back, right }: { title: string; back?: () => void; right?: any }) {
   return (
     <Row justify="between">
       <Row gap="xs">
-        {back ? <IconButton icon="collapse" label="Back" size="sm" variant="ghost" onPress={back} /> : null}
+        {back ? <Button size="sm" variant="ghost" onPress={back}>{back === toInbox ? '‹ Inbox' : '‹ Back'}</Button> : null}
         <Text weight="semibold">{title}</Text>
       </Row>
       <Row gap="none">{right}</Row>
@@ -181,11 +183,11 @@ function IssueScreen({ issue }: { issue: Issue }) {
     <Stack gap="md">
       <Header
         title={idx >= 0 ? `${idx + 1} of ${list.length}` : issue.shortId}
-        back={() => set(screen, { name: 'inbox' })}
+        back={toInbox}
         right={[
           <IconButton icon="open-external" label="Open in Sentry" size="sm" variant="ghost" onPress={() => shell.openExternal(`https://acme.sentry.io/issues/${issue.id}/`)} />,
           <IconButton icon="collapse" label="Previous issue" size="sm" variant="ghost" disabled={idx <= 0} onPress={() => go(-1)} />,
-          <IconButton icon="next" label="Next issue" size="sm" variant="ghost" disabled={idx < 0 || idx >= list.length - 1} onPress={() => go(1)} />
+          <IconButton icon="expand" label="Next issue" size="sm" variant="ghost" disabled={idx < 0 || idx >= list.length - 1} onPress={() => go(1)} />
         ]}
       />
       <Notice />
@@ -198,7 +200,10 @@ function IssueScreen({ issue }: { issue: Issue }) {
           <Badge>{issue.shortId}</Badge>
           {linkedHere ? <Badge tone="success">Linked here</Badge> : null}
         </Row>
-        <Heading level={3}>{issue.title}</Heading>
+        <Heading level={1}>{issue.title}</Heading>
+        {top ? (
+          <Text size="sm" muted>in <Link onPress={() => openFile(issue, top)}>{`${top.file}:${top.line}`}</Link></Text>
+        ) : <Text size="sm" muted>{`in ${issue.culprit}`}</Text>}
       </Stack>
 
       {/* Facts as their own block. */}
@@ -214,14 +219,11 @@ function IssueScreen({ issue }: { issue: Issue }) {
         </Callout>
       ) : null}
 
-      {/* Actions: where to look, then what to do. One row of equals. */}
+      {/* Actions: one primary, then one row of equals. */}
       <Stack gap="xs">
-        <Grid columns={2} gap="xs">
-          {top ? <Button size="sm" variant="outline" icon="file" onPress={() => openFile(issue, top)}>{`Open ${top.file.split('/').pop()}:${top.line}`}</Button> : null}
-          {linkedHere
-            ? <Button size="sm" variant="solid" tone="accent" icon="branch" onPress={() => set(notice, { text: `Switched to ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })}>{`Open ${CURRENT_WORKTREE}`}</Button>
-            : <Button size="sm" variant="solid" tone="accent" icon="branch" onPress={() => { set(wt, { name: worktreeName(issue), agent: read(wt).agent, prompt: renderPrompt(issue) }); set(screen, { name: 'start', id: issue.id }) }}>Fix in worktree</Button>}
-        </Grid>
+        {linkedHere
+          ? <Button variant="solid" tone="accent" icon="branch" onPress={() => set(notice, { text: `Switched to ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })}>{`Open ${CURRENT_WORKTREE}`}</Button>
+          : <Button variant="solid" tone="accent" icon="branch" onPress={() => { set(wt, { name: worktreeName(issue), agent: read(wt).agent, prompt: renderPrompt(issue) }); set(screen, { name: 'start', id: issue.id }) }}>Fix in worktree</Button>}
         <Grid columns={4} gap="xs">
           <Button size="sm" variant="outline" onPress={() => act(`Resolved ${issue.shortId}`, () => triage.resolve(issue, 'now'), true, issue)}>Resolve</Button>
           <Button size="sm" variant="outline" onPress={() => act(`Archived ${issue.shortId} until it escalates`, () => triage.archive(issue, 'archived_until_escalating'), true, issue)}>Archive</Button>
@@ -388,7 +390,7 @@ function StartScreen({ issue }: { issue: Issue }) {
 function SettingsScreen() {
   return (
     <Stack gap="md">
-      <Header title="Sentry settings" back={() => set(screen, { name: 'inbox' })} />
+      <Header title="Sentry settings" back={toInbox} />
       <Tabs label="Settings" defaultValue="repos">
         <Tab value="repos" label="Repos"><ReposSection /></Tab>
         <Tab value="connections" label="Connections"><ConnectionsSection /></Tab>
