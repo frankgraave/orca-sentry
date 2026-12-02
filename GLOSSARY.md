@@ -17,7 +17,7 @@ A group of similar error events in Sentry, as Sentry defines it. Always qualifie
 _Avoid_: Error, bug, ticket
 
 **Linked issue**:
-A Sentry issue attached to a worktree as the thing that worktree is fixing.
+A Sentry issue attached to a worktree as the thing that worktree is fixing. A worktree can have several Linked issues, and a Sentry issue can be linked to several worktrees. Only Sentry issues from the worktree repo's own Repo mapping can be linked.
 _Avoid_: Tracked issue, assigned issue
 
 **Regression**:
