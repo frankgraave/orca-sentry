@@ -5,7 +5,7 @@
 // no Selects outside the Start worktree form, no Collapsibles anywhere.
 import {
   atom, read, set, update, shell,
-  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, Link, List, ListItem,
+  Badge, Box, Button, Callout, CodeView, EmptyState, Grid, Heading, IconButton, Input, KeyValue, List, ListItem,
   Row, Select, Separator, Stack, Tab, Table, Tabs, Text, Textarea
 } from 'orca'
 import { AGENTS, CURRENT_REPO, CURRENT_WORKTREE, ME, compact, connections, renderPrompt, repos, worktreeName, type Issue } from './data'
@@ -204,7 +204,7 @@ function IssueScreen({ issue }: { issue: Issue }) {
         {top ? (
           <Row gap="xs">
             <Text size="sm" muted>in</Text>
-            <Link onPress={() => openFile(issue, top)}>{`${top.file}:${top.line}`}</Link>
+            <Button size="xs" variant="ghost" icon="file" tooltip={`Open ${top.file}:${top.line} in ${CURRENT_WORKTREE}`} onPress={() => openFile(issue, top)}>{`${top.file.split('/').pop()}:${top.line}`}</Button>
           </Row>
         ) : <Text size="sm" muted>{`in ${issue.culprit}`}</Text>}
       </Stack>
