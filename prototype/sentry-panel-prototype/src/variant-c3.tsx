@@ -88,10 +88,10 @@ function Notice() {
     <Stack gap="xs">
       {bad ? <Callout tone="warning" icon="warning" title={`${bad.name} unreachable`}><Text size="xs">Its repos show data from {ago(bad.lastSync)}.</Text></Callout> : null}
       {n ? (
-        <Callout tone="success" icon="check">
-          <Row justify="between">
-            <Text size="xs">{n.text}</Text>
-            <Button size="xs" variant="ghost" onPress={() => { set(issues, n.before); set(skipped, n.skippedBefore); set(notice, null) }}>Undo</Button>
+        <Callout tone="success" icon="check" title={n.text}>
+          <Row gap="xs">
+            <Button size="xs" variant="outline" onPress={() => { set(issues, n.before); set(skipped, n.skippedBefore); set(notice, null) }}>Undo</Button>
+            <Button size="xs" variant="ghost" onPress={() => set(notice, null)}>Dismiss</Button>
           </Row>
         </Callout>
       ) : null}
@@ -155,7 +155,7 @@ const showFramework = atom(false)
 const openedFrame = atom<string | null>(null)
 
 function openFile(issue: Issue, f: Issue['frames'][number]) {
-  set(notice, { text: `Opened ${f.file}:${f.line} in ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })
+  // Real plugin: editor.open in the worktree. No notice: opening changes nothing in Sentry.
   set(openedFrame, `${issue.id}:${f.file}:${f.line}`)
 }
 
@@ -165,7 +165,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'da
     <Box border radius="md" paddingX="sm" paddingY="xs">
       <Stack gap="none">
         <Text size="xs" muted>{label}</Text>
-        <Text size="md" weight="semibold" tone={tone} truncate>{value}</Text>
+        <Text size="sm" weight="semibold" tone={tone} truncate>{value}</Text>
       </Stack>
     </Box>
   )
@@ -196,34 +196,37 @@ function IssueScreen({ issue }: { issue: Issue }) {
       <Stack gap="xs">
         <Row gap="xs" wrap>
           <Badge tone={issue.status === 'regressed' ? 'danger' : issue.escalating ? 'warning' : 'accent'}>{why(issue)}</Badge>
-          {issue.priority ? <Badge tone={issue.priority === 'high' ? 'danger' : 'neutral'}>{`${issue.priority} priority`}</Badge> : null}
+          {issue.priority ? <Badge tone={issue.priority === 'high' ? 'warning' : 'neutral'}>{`${issue.priority} priority`}</Badge> : null}
           <Badge>{issue.shortId}</Badge>
           {linkedHere ? <Badge tone="success">Linked here</Badge> : null}
         </Row>
         <Heading level={1}>{issue.title}</Heading>
         {top ? (
-          <Text size="sm" muted>in <Link onPress={() => openFile(issue, top)}>{`${top.file}:${top.line}`}</Link></Text>
+          <Row gap="xs">
+            <Text size="sm" muted>in</Text>
+            <Link onPress={() => openFile(issue, top)}>{`${top.file}:${top.line}`}</Link>
+          </Row>
         ) : <Text size="sm" muted>{`in ${issue.culprit}`}</Text>}
       </Stack>
 
       {/* Facts as their own block. */}
-      <Grid columns={2} gap="xs">
+      <Grid columns={4} gap="xs">
         <Stat label="Events" value={compact(issue.events)} />
         <Stat label="Users" value={compact(issue.users)} />
         <Stat label="Last seen" value={ago(issue.lastSeen)} />
-        <Stat label="In release" value={issue.lastRelease.split('@')[1] ?? issue.lastRelease} />
+        <Stat label="Release" value={issue.lastRelease.split('@')[1] ?? issue.lastRelease} />
       </Grid>
       {issue.status === 'regressed' && issue.resolvedIn ? (
-        <Callout tone="danger" icon="warning" title="Regression">
-          <Text size="sm">{`Came back in ${issue.lastRelease}, after it was resolved in ${issue.resolvedIn}.`}</Text>
-        </Callout>
+        <Callout tone="danger" icon="warning" title={`Came back in ${issue.lastRelease}, after it was resolved in ${issue.resolvedIn}.`} />
       ) : null}
 
       {/* Actions: one primary, then one row of equals. */}
       <Stack gap="xs">
+        <Grid columns={1}>
         {linkedHere
-          ? <Button variant="solid" tone="accent" icon="branch" onPress={() => set(notice, { text: `Switched to ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })}>{`Open ${CURRENT_WORKTREE}`}</Button>
+          ? <Button variant="solid" tone="accent" icon="branch" onPress={() => {}}>{`Open ${CURRENT_WORKTREE}`}</Button>
           : <Button variant="solid" tone="accent" icon="branch" onPress={() => { set(wt, { name: worktreeName(issue), agent: read(wt).agent, prompt: renderPrompt(issue) }); set(screen, { name: 'start', id: issue.id }) }}>Fix in worktree</Button>}
+        </Grid>
         <Grid columns={4} gap="xs">
           <Button size="sm" variant="outline" onPress={() => act(`Resolved ${issue.shortId}`, () => triage.resolve(issue, 'now'), true, issue)}>Resolve</Button>
           <Button size="sm" variant="outline" onPress={() => act(`Archived ${issue.shortId} until it escalates`, () => triage.archive(issue, 'archived_until_escalating'), true, issue)}>Archive</Button>
@@ -244,39 +247,73 @@ function IssueScreen({ issue }: { issue: Issue }) {
   )
 }
 
-/** Trace: the exception, then frames newest first; in-app frames open in the worktree. */
+/** Mock source around a few frames. Real plugin: read the file from the worktree (the worker can). */
+const SOURCE: Record<string, { start: number; lines: string[] }> = {
+  'src/hooks/useCheckoutSession.ts:23': { start: 20, lines: [
+    'async function parseSession(res: Response) {',
+    '  if (!res.ok) log.warn("session fetch failed", res.status)',
+    '  // the API returns an HTML error page on 502',
+    '  return JSON.parse(await res.text())',
+    '}',
+    '',
+    'export function useCheckoutSession() {'
+  ] },
+  'src/hooks/useCheckoutSession.ts:41': { start: 38, lines: [
+    '  useEffect(() => {',
+    '    (async () => {',
+    '      const res = await fetch("/api/checkout/session")',
+    '      const session = await parseSession(res)',
+    '      setSession(session)',
+    '    })()',
+    '  }, [])'
+  ] },
+  'src/components/cart/CartTotal.tsx:18': { start: 15, lines: [
+    'export function CartTotal({ items, currency }: Props) {',
+    '  const { coupon } = useCart()',
+    '  const discounted = applyCoupon(items, coupon)',
+    '  const total = formatPrice(sum(items.map((i) => i.price * i.qty)), currency)',
+    '  return <Money value={total} />',
+    '}'
+  ] }
+}
+
+function sourceFor(f: Issue['frames'][number]) {
+  const src = SOURCE[`${f.file}:${f.line}`]
+  if (!src) return f.context ? `${String(f.line).padStart(4)} ▶ ${f.context}` : null
+  return src.lines.map((l, n) => `${String(src.start + n).padStart(4)} ${src.start + n === f.line ? '▶' : ' '} ${l}`).join('\n')
+}
+
+/** Trace: frames, crash first; in-app frames open in the worktree; the selected frame's source below. */
 function TraceTab({ issue }: { issue: Issue }) {
-  const [type, ...rest] = issue.title.split(': ')
   const frames = read(showFramework) ? issue.frames : issue.frames.filter((f) => f.inApp)
   const hidden = issue.frames.length - issue.frames.filter((f) => f.inApp).length
-  const open = read(openedFrame)
+  const key = (f: Issue['frames'][number]) => `${issue.id}:${f.file}:${f.line}`
+  const selected = issue.frames.find((f) => key(f) === read(openedFrame)) ?? issue.frames.find((f) => f.inApp)
+  const code = selected ? sourceFor(selected) : null
   return (
     <Stack gap="sm">
-      <Stack gap="none">
-        <Text weight="semibold" tone="danger">{type}</Text>
-        <Text size="sm">{rest.join(': ') || issue.title}</Text>
-        <Text size="xs" muted>{`in ${issue.culprit}`}</Text>
-      </Stack>
       <List label="Frames">
         {frames.map((f) => (
           <ListItem
             icon={f.inApp ? 'file' : 'package'}
             title={`${f.fn}()`}
             description={`${f.file}:${f.line}`}
-            current={open === `${issue.id}:${f.file}:${f.line}`}
+            current={selected === f}
             disabled={!f.inApp}
             onPress={f.inApp ? () => openFile(issue, f) : undefined}
           />
         ))}
       </List>
-      {frames.filter((f) => f.context).length ? (
-        <CodeView label="Source at the top in-app frame" language="typescript" lineNumbers={false}
-          code={(frames.find((f) => f.inApp && f.context) ?? frames[0]).context!} />
-      ) : null}
       <Row justify="between">
         <Text size="xs" muted>{hidden ? `${hidden} framework frames ${read(showFramework) ? 'shown' : 'hidden'}` : 'All frames are in-app'}</Text>
         {hidden ? <Button size="xs" variant="ghost" onPress={() => set(showFramework, !read(showFramework))}>{read(showFramework) ? 'Hide framework' : 'Show framework'}</Button> : null}
       </Row>
+      {selected && code ? (
+        <Stack gap="xs">
+          <Text size="sm" weight="semibold">{`${selected.file.split('/').pop()}:${selected.line}`}</Text>
+          <CodeView language="typescript" code={code} />
+        </Stack>
+      ) : null}
     </Stack>
   )
 }
