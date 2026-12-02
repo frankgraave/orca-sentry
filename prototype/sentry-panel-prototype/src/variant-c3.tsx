@@ -69,12 +69,15 @@ function act(text: string, write: () => void, leave: boolean, issue: Issue) {
 const toInbox = () => set(screen, { name: 'inbox' })
 
 /** The one header shape every screen uses. */
-function Header({ title, back, right }: { title: string; back?: () => void; right?: any }) {
+function Header({ title, subtitle, back, right }: { title: string; subtitle?: any; back?: () => void; right?: any }) {
   return (
     <Row justify="between">
       <Row gap="xs">
         {back ? <Button size="sm" variant="ghost" onPress={back}>{back === toInbox ? '‹ Inbox' : '‹ Back'}</Button> : null}
-        <Text weight="semibold">{title}</Text>
+        <Stack gap="none">
+          <Text weight="semibold">{title}</Text>
+          {subtitle ?? null}
+        </Stack>
       </Row>
       <Row gap="none">{right}</Row>
     </Row>
@@ -111,14 +114,9 @@ export const VariantC3 = { name: 'Triage inbox v3 (strict)', render: () => {
 
 // ---- Inbox -----------------------------------------------------------------
 
-/** The same pills as the issue screen, so a row reads like a small issue. */
-function ReasonPills({ issue }: { issue: Issue }) {
-  const tone = issue.status === 'regressed' ? 'danger' : issue.escalating ? 'warning' : issue.isNew ? 'accent' : 'neutral'
-  return [
-    <Badge tone={tone}>{why(issue)}</Badge>,
-    issue.priority === 'high' ? <Badge tone="warning">high priority</Badge> : null,
-    issue.linkedWorktrees.includes(CURRENT_WORKTREE) ? <Badge tone="success">Linked here</Badge> : null
-  ]
+/** Colour carries the reason; the icon shape repeats it for colour-blind readers. */
+function reasonTone(i: Issue) {
+  return i.status === 'regressed' ? 'danger' : i.escalating ? 'warning' : i.isNew ? 'accent' : 'neutral'
 }
 
 function fileOf(i: Issue) {
@@ -132,29 +130,26 @@ function InboxScreen() {
   const skippedCount = read(issues).filter((i) => i.repoId === CURRENT_REPO && isSkipped(i) && isOpen(i)).length
   return (
     <Stack gap="sm">
-      <Header title={`Sentry · ${CURRENT_REPO}`} right={[
+      <Header title={`Sentry · ${CURRENT_REPO}`} subtitle={<Text size="xs" muted>Updated <RelativeTime at={read(lastSync)} format="short" muted /></Text>} right={[
         <IconButton icon="refresh" label="Refresh" size="sm" variant="ghost" onPress={() => set(lastSync, Date.now())} />,
         <IconButton icon="settings" label="Settings" size="sm" variant="ghost" onPress={() => set(screen, { name: 'settings' })} />
       ]} />
-      <Row gap="xs"><Text size="xs" muted>Updated</Text><RelativeTime at={read(lastSync)} format="short" muted /></Row>
       <Notice />
       <Tabs label="Queue" value={q} onChange={(v) => set(queue, v)}>
         {QUEUES.map((x) => (
           <Tab value={x.value} label={`${x.label} ${items(x.value).length}`}>
-            <Text size="xs" muted>{x.hint}</Text>
             {list.length ? (
               <List label={x.label}>
                 {list.map((i) => (
                   <ListItem
+                    icon={i.status === 'regressed' ? 'warning' : i.escalating ? 'zap' : i.isNew ? 'bell' : 'bug'}
                     title={i.title}
                     onPress={() => { set(screen, { name: 'issue', id: i.id }); set(section, 'trace') }}
                   >
-                    <Stack gap="xs">
-                      <Row gap="xs" wrap>
-                        <ReasonPills issue={i} />
-                      </Row>
-                      <Text size="xs" muted truncate>{`${fileOf(i)} · ${compact(i.events)} events · ${ago(i.lastSeen)}`}</Text>
-                    </Stack>
+                    <Text size="xs" muted truncate>
+                      <Text size="xs" weight="medium" tone={reasonTone(i)}>{why(i)}</Text>
+                      {` · ${fileOf(i)} · ${compact(i.events)} events · ${ago(i.lastSeen)}`}
+                    </Text>
                   </ListItem>
                 ))}
               </List>
