@@ -4,6 +4,7 @@ import {
   Badge, Box, Button, Collapsible, EmptyState, Heading, IconButton, Input, List, ListItem, RadioGroup, Row, Select, Separator, Stack, Tab, Table, Tabs, Text
 } from 'orca'
 import { VariantC2 } from './variant-c2'
+import { VariantC3 } from './variant-c3'
 import { CURRENT_REPO, CURRENT_WORKTREE, STATUS_LABEL, compact, type Issue } from './data'
 import {
   Breadcrumbs, Comments, ConnectionWarning, ConnectionsSection, FILTERS, IssueFacts, LastAction, ReposSection, StackTrace, StartWorktreeForm, StatusBadge, Tags,
@@ -255,4 +256,4 @@ export const VariantC = { name: 'Triage inbox', render: () => {
   )
 } }
 
-export const VARIANTS = { A: VariantA, B: VariantB, C: VariantC, C2: VariantC2 } as const
+export const VARIANTS = { A: VariantA, B: VariantB, C: VariantC, C2: VariantC2, C3: VariantC3 } as const

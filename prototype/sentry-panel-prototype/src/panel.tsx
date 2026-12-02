@@ -5,7 +5,7 @@ import { atom, read, set, Box, IconButton, Row, Separator, Stack, Text } from 'o
 import { VARIANTS } from './variants'
 
 const KEYS = Object.keys(VARIANTS) as (keyof typeof VARIANTS)[]
-const variant = atom<keyof typeof VARIANTS>('prototype.variant', 'C2', { persist: 'plugin' })
+const variant = atom<keyof typeof VARIANTS>('prototype.variant', 'C3', { persist: 'plugin' })
 
 function Switcher() {
   const cur = read(variant)
