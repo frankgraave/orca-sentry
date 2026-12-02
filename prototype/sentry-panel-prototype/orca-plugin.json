@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 2,
+  "id": "sentry-panel-prototype",
+  "name": "Sentry (PROTOTYPE)",
+  "version": "0.1.0",
+  "description": "PROTOTYPE: three layouts for the Sentry panel, mock data only.",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "sandboxed-ui",
+  "pluginApi": 1,
+  "contributes": {
+    "panels": [
+      {
+        "id": "sentry-panel-prototype",
+        "title": "Sentry (PROTOTYPE)",
+        "icon": "bug",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  }
+}
