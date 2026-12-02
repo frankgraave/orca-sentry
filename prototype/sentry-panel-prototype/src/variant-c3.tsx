@@ -216,10 +216,12 @@ function IssueScreen({ issue }: { issue: Issue }) {
 
       {/* Actions: where to look, then what to do. One row of equals. */}
       <Stack gap="xs">
-        {top ? <Button variant="outline" icon="file" onPress={() => openFile(issue, top)}>{`Open ${top.file.split('/').pop()}:${top.line}`}</Button> : null}
-        {linkedHere
-          ? <Button tone="accent" icon="branch" onPress={() => set(notice, { text: `Switched to ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })}>{`Open ${CURRENT_WORKTREE}`}</Button>
-          : <Button tone="accent" icon="branch" onPress={() => { set(wt, { name: worktreeName(issue), agent: read(wt).agent, prompt: renderPrompt(issue) }); set(screen, { name: 'start', id: issue.id }) }}>Fix in worktree</Button>}
+        <Grid columns={2} gap="xs">
+          {top ? <Button size="sm" variant="outline" icon="file" onPress={() => openFile(issue, top)}>{`Open ${top.file.split('/').pop()}:${top.line}`}</Button> : null}
+          {linkedHere
+            ? <Button size="sm" variant="solid" tone="accent" icon="branch" onPress={() => set(notice, { text: `Switched to ${CURRENT_WORKTREE}`, before: read(issues), skippedBefore: read(skipped) })}>{`Open ${CURRENT_WORKTREE}`}</Button>
+            : <Button size="sm" variant="solid" tone="accent" icon="branch" onPress={() => { set(wt, { name: worktreeName(issue), agent: read(wt).agent, prompt: renderPrompt(issue) }); set(screen, { name: 'start', id: issue.id }) }}>Fix in worktree</Button>}
+        </Grid>
         <Grid columns={4} gap="xs">
           <Button size="sm" variant="outline" onPress={() => act(`Resolved ${issue.shortId}`, () => triage.resolve(issue, 'now'), true, issue)}>Resolve</Button>
           <Button size="sm" variant="outline" onPress={() => act(`Archived ${issue.shortId} until it escalates`, () => triage.archive(issue, 'archived_until_escalating'), true, issue)}>Archive</Button>
@@ -298,37 +300,40 @@ function StepsTab({ issue }: { issue: Issue }) {
   )
 }
 
-/** Info: grouped facts, plus where this issue is being worked on. */
+/** Info: one table per group, the group name as the column header. */
+function InfoTable({ title, rows }: { title: string; rows: [string, string][] }) {
+  return (
+    <Table label={title}
+      columns={[{ key: 'k', label: title, width: 'md' }, { key: 'v', label: '', minWidth: 'md' }]}
+      rows={rows.map(([k, v], n) => ({ key: String(n), cells: { k, v } }))} />
+  )
+}
+
 function InfoTab({ issue }: { issue: Issue }) {
   const linkedHere = issue.linkedWorktrees.includes(CURRENT_WORKTREE)
+  const tags = issue.tags.filter((t) => t.key !== 'environment')
   return (
     <Stack gap="md">
-      <KeyValue label="History" items={[
-        { label: 'First seen', value: `${ago(issue.firstSeen)} in ${issue.firstRelease}` },
-        { label: 'Last seen', value: `${ago(issue.lastSeen)} in ${issue.lastRelease}` },
-        ...(issue.resolvedIn ? [{ label: 'Resolved in', value: issue.resolvedIn }] : []),
-        { label: 'Status', value: why(issue) }
+      <InfoTable title="History" rows={[
+        ['First seen', `${ago(issue.firstSeen)} in ${issue.firstRelease}`],
+        ['Last seen', `${ago(issue.lastSeen)} in ${issue.lastRelease}`],
+        ...(issue.resolvedIn ? [['Resolved in', issue.resolvedIn] as [string, string]] : []),
+        ['Status', why(issue)]
       ]} />
-      <KeyValue label="Where" items={[
-        { label: 'Project', value: issue.project },
-        { label: 'Culprit', value: issue.culprit, code: true },
-        { label: 'Level', value: issue.level },
-        { label: 'Environment', value: issue.tags.find((t) => t.key === 'environment')?.value ?? 'production' }
+      <InfoTable title="Where" rows={[
+        ['Project', issue.project],
+        ['Culprit', issue.culprit],
+        ['Level', issue.level],
+        ['Environment', issue.tags.find((t) => t.key === 'environment')?.value ?? 'production']
       ]} />
-      {issue.tags.filter((t) => t.key !== 'environment').length ? (
-        <KeyValue label="Tags" items={issue.tags.filter((t) => t.key !== 'environment').map((t) => ({ label: t.key, value: t.value }))} />
-      ) : null}
-      <Stack gap="xs">
-        <KeyValue label="Ownership" items={[
-          { label: 'Assignee', value: issue.assignee ?? 'Nobody' },
-          { label: 'Worktrees', value: issue.linkedWorktrees.join(', ') || 'None' }
-        ]} />
-        <Row justify="end">
-          <Button size="sm" variant="outline" icon="link" onPress={() => act(`${linkedHere ? 'Unlinked' : 'Linked'} ${issue.shortId} ${linkedHere ? 'from' : 'to'} ${CURRENT_WORKTREE}`, () => triage.link(issue), false, issue)}>
-            {linkedHere ? `Unlink from ${CURRENT_WORKTREE}` : `Link to ${CURRENT_WORKTREE}`}
-          </Button>
-        </Row>
-      </Stack>
+      {tags.length ? <InfoTable title="Tags" rows={tags.map((t) => [t.key, t.value] as [string, string])} /> : null}
+      <InfoTable title="Ownership" rows={[
+        ['Assignee', issue.assignee ?? 'Nobody'],
+        ['Worktrees', issue.linkedWorktrees.join(', ') || 'None']
+      ]} />
+      <Button size="sm" variant="outline" icon="link" onPress={() => act(`${linkedHere ? 'Unlinked' : 'Linked'} ${issue.shortId} ${linkedHere ? 'from' : 'to'} ${CURRENT_WORKTREE}`, () => triage.link(issue), false, issue)}>
+        {linkedHere ? `Unlink from ${CURRENT_WORKTREE}` : `Link to ${CURRENT_WORKTREE}`}
+      </Button>
     </Stack>
   )
 }
@@ -370,7 +375,7 @@ function StartScreen({ issue }: { issue: Issue }) {
       <Select label="Agent" value={v.agent} options={AGENTS} onChange={(agent) => set(wt, { ...v, agent })} />
       <Textarea label="Prompt" rows={7} value={v.prompt} disabled={v.agent === 'none'} onChange={(prompt) => set(wt, { ...v, prompt })} />
       <Text size="xs" muted>Branches from main. The Sentry issue is linked to the new worktree.</Text>
-      <Button tone="accent" icon="play" onPress={() => {
+      <Button variant="solid" tone="accent" icon="play" onPress={() => {
         act(`Created ${v.name} and linked ${issue.shortId}`, () => triage.link(issue), read(queue) === 'inbox', issue)
         if (read(queue) !== 'inbox') set(screen, { name: 'issue', id: issue.id })
       }}>Create worktree</Button>
