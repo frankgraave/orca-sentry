@@ -9,7 +9,7 @@ One authenticated link from an Orca host to one Sentry organisation on one Sentr
 _Avoid_: Account, integration, instance
 
 **Repo mapping**:
-The association between an Orca repo and the Sentry project(s) whose issues belong to it, under one Connection.
+The association between an Orca repo and the Sentry project(s) whose issues belong to it, under one Connection. An Orca repo has at most one Repo mapping.
 _Avoid_: Project link, binding
 
 **Sentry issue**:
