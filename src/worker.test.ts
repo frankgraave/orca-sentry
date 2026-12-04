@@ -1,0 +1,19 @@
+// Runs src/worker.ts's activate(orca) over a mock host, as Orca would.
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import * as main from './worker'
+
+test('with no shown repo, the status bar shows the base text and the Inbox has no repo', async () => {
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+
+  assert.deepEqual(host.callsOf('statusBar.update').at(-1), {
+    id: 'sentry',
+    text: '–',
+    icon: 'bug',
+    tone: 'neutral',
+    tooltip: 'Sentry: open a worktree in a repo that uses Sentry'
+  })
+  assert.deepEqual(await worker.request('inbox.get'), { shownRepo: null })
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
