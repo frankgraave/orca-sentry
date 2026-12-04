@@ -38,6 +38,9 @@ sent as given, so a scripted org list names its own `links.regionUrl`. `fail(rou
 queues one-off answers (429 with `X-Sentry-Rate-Limit-Reset`, 5xx, 401, 403, 400 with a body),
 and `requests` holds what was sent.
 
+The worker sends account-level calls to `https://sentry.io`. A test points them at the fake by
+setting `ORCA_SENTRY_TEST_BASE_URL` to its `url` (`src/sentry-api.ts`); the panel never offers it.
+
 The fixtures are recorded from a dedicated sentry.io test org by hand, never in CI:
 
 ```sh
