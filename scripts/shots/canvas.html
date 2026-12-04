@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- One directory screenshot (#82): a panel shot with its headline, drawn at 1280×800 CSS pixels.
+     scripts/shots.ts opens it as canvas.html?panel=<png>&title=<headline>&text=<line>. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; background: #09090b; }
+      #canvas {
+        width: 1280px; height: 800px; box-sizing: border-box; padding: 0 96px;
+        display: grid; grid-template-columns: 1fr 440px; align-items: center; gap: 80px;
+        background: radial-gradient(circle at 20% 30%, #27272a 0, #18181b 55%, #09090b 100%);
+        color: #fafafa; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      }
+      .brand { display: flex; align-items: center; gap: 14px; color: #a1a1aa; font-size: 20px; font-weight: 500; }
+      .brand img { width: 40px; height: 40px; }
+      h1 { margin: 28px 0 20px; font-size: 52px; line-height: 1.1; letter-spacing: -0.02em; font-weight: 700; }
+      p { margin: 0; color: #d4d4d8; font-size: 24px; line-height: 1.45; max-width: 560px; }
+      .panel { height: 720px; display: flex; align-items: center; justify-content: center; }
+      .panel img {
+        width: 440px; max-height: 720px; object-fit: cover; object-position: top;
+        border-radius: 14px; border: 1px solid #3f3f46; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas">
+      <div>
+        <div class="brand"><img src="../../assets/icon.png" alt="" />Sentry for Orca</div>
+        <h1 id="title"></h1>
+        <p id="text"></p>
+      </div>
+      <div class="panel"><img id="panel" alt="" /></div>
+    </div>
+    <script>
+      const params = new URLSearchParams(location.search)
+      document.getElementById('title').textContent = params.get('title')
+      document.getElementById('text').textContent = params.get('text')
+      document.getElementById('panel').src = params.get('panel')
+    </script>
+  </body>
+</html>

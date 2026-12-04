@@ -3,6 +3,7 @@
 import type { InboxView, IssueRow, IssueView } from 'orca'
 import { defineCheck } from 'orca/testing'
 import { promptValues } from './fix-screen'
+import { LISTING_SCENARIOS } from './listing-scenarios'
 import { DEFAULT_TEMPLATE, renderPrompt, worktreeName } from './prompt'
 
 const HOUR = 60 * 60_000
@@ -221,5 +222,7 @@ export default defineCheck({
     },
     secrets: { 'connection:c1:token': 'sntryu_check' },
     requests: { 'panel.takeTarget': { target: { screen: 'settings', tab: 'connections' } } }
-  }
+  },
+  // Demo data for the directory's screenshots (#82).
+  ...LISTING_SCENARIOS
 })
