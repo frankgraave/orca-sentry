@@ -81,3 +81,30 @@ test('a target nobody takes is dropped 5 minutes after the click', async () => {
   assert.deepEqual(await worker.request('panel.takeTarget'), { target: null })
   await worker.deactivate()
 })
+
+test('with a Rejected Connection, a click targets Settings → Connections (§6.7 signal 1)', async () => {
+  await fakeOrca(0)
+  const host = mockHost({
+    storage: {
+      connections: [
+        {
+          id: 'c1',
+          name: 'OrcaSen',
+          apiBaseUrl: 'https://de.sentry.io',
+          orgSlug: 'orcasen',
+          orgId: '1',
+          userId: '2',
+          status: 'Rejected'
+        }
+      ]
+    },
+    secrets: { 'connection:c1:token': 'sntryu_test' }
+  })
+  const worker = await mountWorker(main, { host })
+
+  await worker.command(COMMAND)
+  assert.deepEqual(await worker.request('panel.takeTarget'), {
+    target: { screen: 'settings', tab: 'connections' }
+  })
+  await worker.deactivate()
+})

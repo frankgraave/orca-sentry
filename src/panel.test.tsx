@@ -7,6 +7,7 @@ test('takes the status bar target when it opens and when the worker says one is 
   const host = mockHost({
     requests: {
       'inbox.get': () => ({ shownRepo: null }),
+      'connections.list': () => ({ connections: [] }),
       'panel.takeTarget': () => {
         taken += 1
         return { target: { screen: 'inbox' } }
@@ -28,6 +29,7 @@ test('a hidden panel leaves the status bar target until the person can see it', 
   const host = mockHost({
     requests: {
       'inbox.get': () => ({ shownRepo: null }),
+      'connections.list': () => ({ connections: [] }),
       'panel.takeTarget': () => {
         taken += 1
         return { target: { screen: 'inbox' } }
@@ -50,13 +52,21 @@ test('a hidden panel leaves the status bar target until the person can see it', 
 
 test('with no shown repo, the Inbox asks to open a worktree in a repo that uses Sentry', async () => {
   const host = mockHost({
-    requests: { 'inbox.get': () => ({ shownRepo: null }), 'panel.takeTarget': () => ({ target: null }) }
+    requests: {
+      'inbox.get': () => ({ shownRepo: null }),
+      'connections.list': () => ({ connections: [] }),
+      'panel.takeTarget': () => ({ target: null })
+    }
   })
   const view = await mount(panel, { host })
 
   assert.equal(view.find({ role: 'heading' })?.text, 'Sentry')
   assert.ok(view.find({ text: 'Open a worktree in a repo that uses Sentry' }))
-  assert.deepEqual(host.callsOf('plugin.request'), [{ name: 'inbox.get' }, { name: 'panel.takeTarget' }])
+  assert.deepEqual(host.callsOf('plugin.request'), [
+    { name: 'inbox.get' },
+    { name: 'connections.list' },
+    { name: 'panel.takeTarget' }
+  ])
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   assert.deepEqual(view.refusals, [])
