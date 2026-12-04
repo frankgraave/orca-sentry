@@ -58,9 +58,9 @@ export default function Panel() {
   if (read(visible)) queueMicrotask(takeTargetIfVisible)
   return read(screen) === 'settings' ? (
     <Stack gap="md">
-      {/* §7.2: Back or the title on the left; Settings shows Back. */}
+      {/* §7.2: Back or the title on the left; Settings shows Back. No icon: Orca has no back arrow. */}
       <Row align="center">
-        <Button variant="ghost" icon="collapse" onPress={() => set(screen, 'inbox')}>
+        <Button variant="ghost" onPress={() => set(screen, 'inbox')}>
           Back
         </Button>
       </Row>
