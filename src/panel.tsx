@@ -1,6 +1,6 @@
 // The Sentry panel (spec §7). It has no network: it asks the worker with plugin.request.
 // Orca strips the types and compiles the JSX when the panel loads.
-import { atom, EmptyState, Heading, plugin, read, Row, set, Skeleton, Stack } from 'orca'
+import { atom, EmptyState, Heading, plugin, read, set, Skeleton, Stack } from 'orca'
 import './protocol'
 
 /** The shown repo (§6.1); undefined until the worker answers, null when there is none. */
@@ -14,9 +14,7 @@ export default function Panel() {
   const repo = read(shownRepo)
   return (
     <Stack gap="md">
-      <Row justify="between">
-        <Heading>Sentry</Heading>
-      </Row>
+      <Heading>Sentry</Heading>
       {repo === undefined ? (
         <Skeleton lines={3} label="Loading the Inbox" />
       ) : (

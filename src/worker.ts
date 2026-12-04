@@ -9,7 +9,7 @@ const STATUS_BAR_ITEM = 'sentry'
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('inbox.get', () => ({ shownRepo: null }))
 
-  // Signal 4, the base text, with no shown repo (§6.7).
+  // The base text, the shown repo's Inbox count, is `–` while there is no shown repo (§6.7).
   await orca.host.call('statusBar.update', {
     id: STATUS_BAR_ITEM,
     text: '–',

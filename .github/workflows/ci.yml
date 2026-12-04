@@ -3,8 +3,6 @@ name: CI
 # Spec §12.6: on every PR, with no secrets. The proxy package's tests join when proxy/ exists.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
