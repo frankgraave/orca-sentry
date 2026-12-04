@@ -1,5 +1,5 @@
 // The Issue screen (spec §7.4): one Sentry issue of its target repo, opened from an Inbox tab, with
-// the list of that tab frozen for "x of y" and the arrows. Fix in worktree comes with #41.
+// the list of that tab frozen for "x of y" and the arrows.
 import {
   atom,
   Badge,
@@ -37,6 +37,7 @@ import {
   type TriageAction
 } from 'orca'
 import './protocol'
+import { openFix } from './fix-screen'
 import { REASONS } from './reasons'
 
 /** The open Issue screen: the Sentry issue, and the frozen list of the tab it came from; null for
@@ -65,6 +66,12 @@ const commentDraft = atom('')
 export function openIssue(issueId: string, list: string[] | null): void {
   set(openedIssue, { issueId, list, acted: [] })
   load(issueId)
+}
+
+/** Fetches the open Sentry issue again, e.g. once Fix in worktree has linked it. */
+export function reloadIssue(): void {
+  const opened = read(openedIssue)
+  if (opened) load(opened.issueId)
 }
 
 export function closeIssue(): void {
@@ -314,6 +321,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
         <Stat label="Release" value={issue.release} />
       </Grid>
       {issue.regression ? <Callout tone="danger" icon="warning" title={regressionText(issue.regression)} /> : null}
+      {/* The solid button: Open <worktree> once linked there, else Fix in worktree on a local repo (§7.4 item 6, §7.5). */}
       {issue.openWorktree ? (
         <Button
           variant="solid"
@@ -321,6 +329,10 @@ function IssueBody({ issue }: { issue: IssueView }) {
           onPress={() => issue.openWorktree && void openWorktree(issue.openWorktree.id)}
         >
           {`Open ${issue.openWorktree.name}`}
+        </Button>
+      ) : issue.canFix ? (
+        <Button variant="solid" icon="branch" onPress={() => void openFix(issue)}>
+          Fix in worktree
         </Button>
       ) : null}
       <Grid columns={4} gap="xs">

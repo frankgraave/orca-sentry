@@ -2,6 +2,8 @@
 // (spec §12.3). Smoke tests and visual review, not logic tests.
 import type { InboxView, IssueRow, IssueView } from 'orca'
 import { defineCheck } from 'orca/testing'
+import { promptValues } from './fix-screen'
+import { DEFAULT_TEMPLATE, renderPrompt, worktreeName } from './prompt'
 
 const HOUR = 60 * 60_000
 const row = (id: string, title: string, substatus: string, file: string, events: number, hoursAgo: number): IssueRow => ({
@@ -79,7 +81,8 @@ const NODE_3: IssueView = {
   source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } },
   link: { worktree: { id: 'api-1', name: 'api-1' }, linked: false },
   linkedHere: false,
-  openWorktree: null
+  openWorktree: null,
+  canFix: true
 }
 const PAY_TS = [
   "import { provider } from './provider'",
@@ -125,6 +128,21 @@ export default defineCheck({
         }
       },
       'issue.source': { ok: true, lines: PAY_TS.map((text, at) => ({ number: 84 + at, text })) }
+    }
+  },
+  // Fix in worktree on NODE-3, prefilled from the built-in template, after Orca refused a Create (§7.5).
+  'fix-screen': {
+    requests: { 'inbox.get': SHOWN },
+    persisted: {
+      workspace: {
+        fixDraft: {
+          issue: NODE_3,
+          name: worktreeName(NODE_3.shortId, NODE_3.title),
+          agent: 'claude',
+          prompt: renderPrompt(DEFAULT_TEMPLATE, promptValues(NODE_3)),
+          error: "Couldn't create the worktree: a worktree named sentry/node-3-error-payment-provider-timeout already exists"
+        }
+      }
     }
   },
   // Detect again found one match that would unlink a Linked issue: it waits for the confirmation (§5.1, §5.3).

@@ -2,7 +2,7 @@
 // shown repo, the triage writes with their Undo, comments, and the source from the shown worktree.
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import type { ActivityView, Feedback, FrameView, InfoGroup, IssueView, SourceAccess, SourceLine, TriageAction } from 'orca'
+import type { ActivityView, Feedback, FixAgent, FrameView, InfoGroup, IssueView, SourceAccess, SourceLine, TriageAction } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { reasonOf, refuse, type Connection, type Refusal } from './connections'
 import type { Shown, ShownWorktree } from './focus'
@@ -205,14 +205,19 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     }
   }
 
-  async function repoName(projectId: string): Promise<string> {
+  /** The Orca repo's name and host from `project.list`; the id and an unknown host when it fails. */
+  async function orcaRepo(projectId: string): Promise<{ name: string; hostId: string | null }> {
     try {
       const { projects } = await orca.host.call('project.list', {})
-      return projects.find((p) => p.id === projectId)?.name ?? projectId
+      const found = projects.find((p) => p.id === projectId)
+      return { name: found?.name ?? projectId, hostId: found?.hostId ?? null }
     } catch {
-      return projectId
+      return { name: projectId, hostId: null }
     }
   }
+  const repoName = async (projectId: string) => (await orcaRepo(projectId)).name
+  /** Fix in worktree is only offered on repos on this machine (§7.5). */
+  const canFix = async (projectId: string) => (await orcaRepo(projectId)).hostId === 'local'
 
   /** The Issue screen's target repo (§7.4): the shown repo when its Repo mapping covers the Sentry
    *  issue's project, otherwise the repo of the Sentry issue's most recently linked worktree, with
@@ -411,7 +416,8 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
             (a, b) => Date.parse(b.at) - Date.parse(a.at)
           ),
           source: sourceAccess(target),
-          ...(await linkState(target, String(detail.id)))
+          ...(await linkState(target, String(detail.id))),
+          canFix: await canFix(repo.projectId)
         }
       }
     },
@@ -431,6 +437,34 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       const link = { connectionId: connection.id, issueId: String(detail.id), shortId: detail.shortId, projectId, linkedAt: Date.now(), acknowledgedAt: null }
       await links.add(worktree.id, link, () => metadataOf(worktree, repo.projectId))
       return { ok: true }
+    },
+
+    /** Fix in worktree (§7.5): `workspace.create` in the target repo with `open`, the agent and its
+     *  prompt (both left out for no agent, and no `baseBranch`, so Orca picks the base); then the
+     *  Sentry issue is linked to the workspace id Orca returns (§8.1). */
+    async fix(issueId: string, name: string, agent: FixAgent, prompt: string): Promise<{ ok: true; worktree: { id: string; name: string } } | Refusal> {
+      const target = await targetFor(issueId)
+      if (!('connection' in target)) return target
+      const { repo, mapping, connection } = target
+      if (!(await canFix(repo.projectId))) return refuse("Fix in worktree isn't available for remote-host repos in v1")
+      const fetched = await fetchIssue(connection, issueId)
+      if (!('detail' in fetched)) return fetched
+      const { detail } = fetched
+      const projectId = String(detail.project.id)
+      if (!mapping.projectIds.includes(projectId)) return refuse(`This Sentry issue isn't in ${repo.name}'s Sentry projects`)
+      let workspaceId: string
+      try {
+        const withAgent = agent === 'none' ? {} : { agent, prompt }
+        ;({ workspaceId } = await orca.host.call('workspace.create', { projectId: repo.projectId, name, ...withAgent, open: true }))
+      } catch (error) {
+        // Orca resolves name clashes itself; any error it gives shows as it is (§7.5).
+        return refuse(`Couldn't create the worktree: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      const created = await worktreeOf(workspaceId)
+      const link = { connectionId: connection.id, issueId: String(detail.id), shortId: detail.shortId, projectId, linkedAt: Date.now(), acknowledgedAt: null }
+      // Not listed yet: no path to read git at, so no SHAs; the merge check fills them (§8.1).
+      await links.add(workspaceId, link, async () => (created ? metadataOf(created, repo.projectId) : { repoId: repo.projectId, path: '', branch: null }))
+      return { ok: true, worktree: { id: workspaceId, name: created?.name ?? name } }
     },
 
     /** Unlinks the Sentry issue from the shown worktree; Undo writes the link back unchanged,

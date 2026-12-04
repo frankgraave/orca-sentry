@@ -111,3 +111,37 @@ test('Remove asks first, with the counts, then sends the removal (§4.4)', async
   assert.deepEqual(sent.at(-1), { name: 'connections.remove', input: { id: 'c1' } })
   await view.unmount()
 })
+
+test('Settings → Fix saves the template and the default agent; Reset to default has Undo (§7.6, §8.3)', async () => {
+  let current = { template: 'Fix {{shortId}}', templateChanged: true, agent: 'codex', agentChanged: true }
+  const { host, sent } = stubWorker({
+    target: { screen: 'settings', tab: 'repos' },
+    requests: {
+      'fix.settings': () => current,
+      'fix.save': (input: unknown) => {
+        const change = input as { template?: string | null; agent?: string | null }
+        if (change.template !== undefined) current = { ...current, template: change.template ?? 'DEFAULT', templateChanged: change.template !== null }
+        if (change.agent !== undefined) current = { ...current, agent: change.agent ?? 'claude', agentChanged: change.agent !== null }
+        return current
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  await view.select({ type: 'Tabs', label: 'Settings' }, 'fix')
+  const saves = () => sent.filter(({ name }) => name === 'fix.save').map(({ input }) => input)
+
+  assert.equal(view.valueOf({ label: 'Prompt template' }), 'Fix {{shortId}}')
+  await view.type({ label: 'Prompt template' }, 'Fix {{shortId}} now', { replace: true })
+  await view.press({ role: 'button', text: 'Save template' })
+  await view.select({ label: 'Default agent' }, 'none')
+  assert.deepEqual(saves(), [{ template: 'Fix {{shortId}} now' }, { agent: 'none' }])
+
+  // The template's Reset comes second on the screen: the agent's is first.
+  const resets = view.findAll({ role: 'button', text: 'Reset to default' })
+  await view.press(resets[1]!)
+  assert.deepEqual(saves().at(-1), { template: null })
+  assert.ok(view.find({ type: 'Callout', label: 'Prompt template reset to default' }))
+  await view.press({ role: 'button', text: 'Undo' })
+  assert.deepEqual(saves().at(-1), { template: 'Fix {{shortId}} now' })
+  await view.unmount()
+})
