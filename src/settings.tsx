@@ -29,6 +29,7 @@ import { Repos } from './repos-tab'
 
 /** The Settings tab on show; a status bar click target can pick it (§6.7). */
 export type SettingsTab = 'repos' | 'connections'
+/** The Settings tab on show. */
 export const settingsTab = atom<SettingsTab>('repos')
 
 type Removal = { repoMappings: number; linkedIssues: number; unfinishedOnMergeRuns: number }

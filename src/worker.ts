@@ -82,12 +82,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return result
     }
   type RepoInput = { projectId: string }
-  type CandidateInput = { projectId: string; connectionId: string }
-  orca.panels.handle('repos.confirm', afterRepoChange(({ projectId, connectionId }: CandidateInput) => repos.confirm(projectId, connectionId)))
-  orca.panels.handle('repos.pick', afterRepoChange(({ projectId, connectionId }: CandidateInput) => repos.pick(projectId, connectionId)))
+  type RepoConnectionInput = { projectId: string; connectionId: string }
+  orca.panels.handle('repos.confirm', afterRepoChange(({ projectId, connectionId }: RepoConnectionInput) => repos.confirm(projectId, connectionId)))
+  orca.panels.handle('repos.pick', afterRepoChange(({ projectId, connectionId }: RepoConnectionInput) => repos.pick(projectId, connectionId)))
   orca.panels.handle(
     'repos.map',
-    afterRepoChange(({ projectId, connectionId, projectIds }: CandidateInput & { projectIds: string[] }) =>
+    afterRepoChange(({ projectId, connectionId, projectIds }: RepoConnectionInput & { projectIds: string[] }) =>
       repos.map(projectId, connectionId, projectIds)
     )
   )
@@ -151,10 +151,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle(
     'connections.remove',
     afterConnectionChange(async ({ id }: { id: string }) => {
-      // Its Repo mappings go first, so a failure leaves the Connection to remove again (§4.4).
+      // The Connection goes first, so a scan running meanwhile can't map a repo to it again (§4.4).
+      const result = await connections.remove(id)
       await repos.removeConnection(id)
-      orca.panels.post('repos.changed', {})
-      return connections.remove(id)
+      // Repos a removed suggestion leaves Not mapped get scanned again (§5.1).
+      void scanRepos()
+      return result
     })
   )
 

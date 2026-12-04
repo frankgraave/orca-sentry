@@ -277,3 +277,93 @@ test("while a Connection can't be read, a single match waits instead of being sa
   assert.equal((await row(worker, 'p1'))?.status, 'Mapped (auto)')
   await worker.deactivate()
 })
+
+test('a change made while a scan waits on Sentry wins over the scan', async () => {
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }],
+    repos: { p1: {} }
+  })
+  const scanning = worker.request('repos.scan')
+  await worker.request('repos.markNotUsingSentry', { projectId: 'p1' })
+  await scanning
+  assert.deepEqual(stored(host).p1, { notUsingSentry: true })
+  await worker.deactivate()
+})
+
+test('removing a Connection from a two-way suggestion leaves the repo to the next scan (§5.1)', async () => {
+  scriptOtherOrg()
+  const path = await gitRepo('both', { origin: ORCA_SENTRY_REMOTE, upstream: 'git@github.com:acme/api.git' })
+  const { worker } = await start({
+    projects: [{ id: 'p1', name: 'both', kind: 'git', hostId: 'local', path }],
+    connections: [connection('c1'), otherConnection('c2')]
+  })
+  assert.equal((await row(worker, 'p1'))?.status, 'Suggested')
+
+  await worker.request('connections.remove', { id: 'c2' })
+  const after = await row(worker, 'p1')
+  assert.equal(after?.status, 'Mapped (auto)')
+  assert.deepEqual(after?.connection, { id: 'c1', name: 'OrcaSen' })
+  await worker.deactivate()
+})
+
+test('Detect again refuses a repo marked Not using Sentry', async () => {
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }],
+    repos: { p1: { notUsingSentry: true } }
+  })
+  assert.deepEqual(await worker.request('repos.detectAgain', { projectId: 'p1' }), {
+    ok: false,
+    message: 'This repo is marked Not using Sentry'
+  })
+  assert.deepEqual(stored(host).p1, { notUsingSentry: true })
+  await worker.deactivate()
+})
+
+test('remote forms match the fake Sentry repos they should (§5.1 matching, §12.5 item 5)', async () => {
+  // One project per Sentry repo, so the mapped project names the repo that matched.
+  const repos = [
+    { id: '1', name: 'acme/scp', url: 'https://github.com/acme/scp' },
+    { id: '2', name: 'acme/port', url: 'https://github.com/acme/port' },
+    { id: '3', name: 'acme/user', url: 'https://github.com/acme/user' },
+    { id: '4', name: 'acme/slash', url: 'https://github.com/acme/slash' },
+    { id: '5', name: 'acme/case', url: 'https://github.com/acme/case' },
+    { id: '6', name: 'platform/api', url: 'https://gitlab.acme.dev/platform/api' },
+    { id: '7', name: 'acme/nourl' }
+  ]
+  sentry.set('GET /api/0/organizations/orcasen/repos/', repos)
+  sentry.set('GET /api/0/organizations/orcasen/code-mappings/', repos.map((r) => ({ projectId: `9${r.id}`, repoId: r.id })))
+  sentry.set('GET /api/0/organizations/orcasen/projects/', repos.map((r) => ({ id: `9${r.id}`, slug: `proj-${r.id}` })))
+  sentry.set('GET /api/0/projects/{org}/{proj}/repo/', [])
+  const remotes: [string, string][] = [
+    ['scp', 'git@github.com:acme/scp.git'],
+    ['port', 'ssh://git@github.com:22/acme/port.git'],
+    ['user', 'https://frank@github.com/acme/user'],
+    ['slash', 'https://github.com/acme/slash.git/'],
+    ['case', 'git@GitHub.com:ACME/Case.git'],
+    ['gitlab', 'ssh://git@gitlab.acme.dev:2222/platform/api.git'],
+    ['nourl', 'git@github.com:acme/nourl.git'],
+    ['miss', 'git@github.com:acme/elsewhere.git']
+  ]
+  const projects: Project[] = []
+  for (const [name, url] of remotes) {
+    projects.push({ id: name, name, kind: 'git', hostId: 'local', path: await gitRepo(name, { origin: url }) })
+  }
+  const { worker } = await start({ projects })
+
+  await worker.request('repos.scan')
+  const { repos: rows } = await worker.request('repos.list')
+  const mapped = Object.fromEntries(rows.map((r) => [r.projectId, r.projects?.map((p) => p.slug) ?? r.status]))
+  assert.deepEqual(mapped, {
+    scp: ['proj-1'],
+    port: ['proj-2'],
+    user: ['proj-3'],
+    slash: ['proj-4'],
+    case: ['proj-5'],
+    gitlab: ['proj-6'],
+    nourl: ['proj-7'],
+    miss: 'Not mapped'
+  })
+  await worker.deactivate()
+})

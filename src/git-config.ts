@@ -2,6 +2,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 
+/** A git remote: its name and fetch URL. */
 export type Remote = { name: string; url: string }
 
 /** Every remote with a URL, in the order the config file names them; [] when there's no config. */

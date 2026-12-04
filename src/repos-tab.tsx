@@ -40,12 +40,15 @@ const mapForm = atom<MapForm | null>(null)
 
 const busy = atom(false)
 
+/** A refused action shown on its repo's card when no map form is open. */
+const notice = atom<{ projectId: string; message: string } | null>(null)
+
 /** Asks the worker for the repos again; the panel calls it on mount and on each change. */
 export function loadRepos(): void {
   void plugin.request('repos.list').then(({ repos: list }) => set(repos, list))
 }
 
-const STATUS_TONE: Record<RepoStatus, 'success' | 'accent' | 'neutral' | 'warning'> = {
+const STATUS_TONE: Record<RepoStatus, 'success' | 'neutral' | 'warning'> = {
   'Mapped (auto)': 'success',
   'Mapped (manual)': 'success',
   Suggested: 'warning',
@@ -53,11 +56,19 @@ const STATUS_TONE: Record<RepoStatus, 'success' | 'accent' | 'neutral' | 'warnin
   'Not using Sentry': 'neutral'
 }
 
-async function send(work: () => Promise<{ ok: boolean; message?: string }>): Promise<void> {
+/** Sends a repo action; a refusal shows on the open map form. */
+async function sendRepoAction(
+  projectId: string,
+  work: () => Promise<{ ok: boolean; message?: string }>
+): Promise<void> {
   set(busy, true)
+  set(notice, null)
   try {
     const result = await work()
-    if (!result.ok) update(mapForm, (form) => (form ? { ...form, error: result.message } : form))
+    if (result.ok) return
+    const message = result.message ?? ''
+    if (read(mapForm)?.projectId === projectId) update(mapForm, (form) => (form ? { ...form, error: message } : form))
+    else set(notice, { projectId, message })
   } finally {
     set(busy, false)
   }
@@ -85,6 +96,7 @@ export function Repos({ connections }: { connections: ConnectionView[] | undefin
 function RepoCard({ repo, connections }: { repo: RepoRow; connections: ConnectionView[] }) {
   const form = read(mapForm)
   const waiting = read(busy)
+  const shown = read(notice)
   const editing = form?.projectId === repo.projectId ? form : null
   const mapped = repo.status === 'Mapped (auto)' || repo.status === 'Mapped (manual)'
   const canMap = connections.length > 0
@@ -116,17 +128,18 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
           <Candidates
             title="Matches several Connections: confirm one"
             candidates={repo.candidates ?? []}
-            onPick={(connectionId) => void send(() => plugin.request('repos.confirm', { ...id, connectionId }))}
+            onPick={(connectionId) => void sendRepoAction(repo.projectId, () => plugin.request('repos.confirm', { ...id, connectionId }))}
           />
         ) : null}
         {repo.detected?.kind === 'several' ? (
           <Candidates
             title="Matches several Connections: pick one"
             candidates={repo.detected.candidates}
-            onPick={(connectionId) => void send(() => plugin.request('repos.pick', { ...id, connectionId }))}
+            onPick={(connectionId) => void sendRepoAction(repo.projectId, () => plugin.request('repos.pick', { ...id, connectionId }))}
           />
         ) : null}
         {repo.detected?.kind === 'none' ? <Text muted size="sm">No match found</Text> : null}
+        {shown?.projectId === repo.projectId ? <Text tone="danger">{shown.message}</Text> : null}
 
         {editing ? (
           <MapProjects repo={repo} form={editing} connections={connections} />
@@ -135,7 +148,7 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
             <Button
               variant="outline"
               disabled={waiting}
-              onPress={() => void send(() => plugin.request('repos.unmarkNotUsingSentry', id))}
+              onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.unmarkNotUsingSentry', id))}
             >
               Use Sentry
             </Button>
@@ -149,7 +162,7 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
               <Button
                 variant="outline"
                 disabled={waiting || !canMap}
-                onPress={() => void send(() => plugin.request('repos.detectAgain', id))}
+                onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.detectAgain', id))}
               >
                 Detect again
               </Button>
@@ -157,7 +170,7 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
             <Button
               variant="outline"
               disabled={waiting}
-              onPress={() => void send(() => plugin.request('repos.markNotUsingSentry', id))}
+              onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.markNotUsingSentry', id))}
             >
               Not using Sentry
             </Button>
@@ -228,7 +241,7 @@ function MapProjects({
         : current
     )
   const save = async () => {
-    await send(() =>
+    await sendRepoAction(repo.projectId, () =>
       plugin.request('repos.map', {
         projectId: repo.projectId,
         connectionId: form.connectionId,

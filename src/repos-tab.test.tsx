@@ -123,3 +123,21 @@ test('Detect again with no match keeps the mapping and says so (§5.1)', async (
   assert.ok(view.find({ text: 'Mapped (manual)' }))
   await view.unmount()
 })
+
+test('a refused action shows on its repo', async () => {
+  const { host } = stubWorker(
+    [
+      row({
+        status: 'Mapped (manual)',
+        connection: ORCASEN,
+        projects: [NODE],
+        detected: { kind: 'several', candidates: [{ connection: ORCASEN, projects: [NODE] }] }
+      })
+    ],
+    { 'repos.pick': { ok: false, message: 'Run Detect again first' } }
+  )
+  const view = await mount(panel, { host })
+  await view.press({ role: 'button', text: 'Use OrcaSen' })
+  assert.ok(view.find({ text: 'Run Detect again first' }))
+  await view.unmount()
+})

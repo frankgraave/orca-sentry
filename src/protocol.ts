@@ -12,6 +12,7 @@ declare module 'orca' {
 
   /** A Repo mapping's status (§5.3). */
   type RepoStatus = 'Mapped (auto)' | 'Mapped (manual)' | 'Suggested' | 'Not mapped' | 'Not using Sentry'
+  /** A Sentry project, by id with its slug for display. */
   type SentryProjectView = { id: string; slug: string }
   /** One Orca repo in Settings → Repos (§5.3). */
   type RepoRow = {
@@ -30,6 +31,7 @@ declare module 'orca' {
     /** The lines under the row (§5.3). */
     lines: string[]
   }
+  /** One Connection a repo could be mapped under, with the projects that matched. */
   type RepoCandidate = { connection: { id: string; name: string }; projects: SentryProjectView[] }
 
   interface PluginRequests {
@@ -51,8 +53,11 @@ declare module 'orca' {
       input: { connectionId: string }
       output: { ok: true; projects: SentryProjectView[] } | Refused
     }
+    /** Detect again for one repo (§5.1). */
     'repos.detectAgain': { input: { projectId: string }; output: { ok: true } | Refused }
+    /** Marks the repo Not using Sentry, deleting its Repo mapping (§5.3). */
     'repos.markNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
+    /** Back to Not mapped; detection runs for it (§5.3). */
     'repos.unmarkNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
     /** Every Connection, in the order they were added. */
     'connections.list': { output: { connections: ConnectionView[] } }

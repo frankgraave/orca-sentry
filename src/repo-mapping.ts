@@ -2,7 +2,7 @@
 // Repo states and Repo mappings live together under one `storage` key (§2.1 key layout).
 import type { RepoRow } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { tokenKey, type Connection, type Refusal } from './connections'
+import { refuse, REMOVED, tokenKey, type Connection, type Refusal } from './connections'
 import { readRemotes, type Remote } from './git-config'
 import { matchesSentryRepo } from './remote-match'
 import { getAllPages } from './sentry-api'
@@ -36,7 +36,6 @@ type SentryIndex = { repos: SentryRepo[]; projectsByRepo: Map<string, string[]>;
 const isLocal = (project: OrcaProject) => project.hostId === 'local'
 
 type Result = { ok: true } | Refusal
-const refuse = (message: string): Refusal => ({ ok: false, message })
 
 /** The lines under a repo's row that this slice knows about (§5.3). */
 function linesOf(repo: OrcaProject, record: RepoRecord): string[] {
@@ -46,10 +45,24 @@ function linesOf(repo: OrcaProject, record: RepoRecord): string[] {
     : ["Pick a Sentry project (remote host, can't read git)"]
 }
 
+/** Repo mapping over the worker's storage, Orca's `project.list`, git config files and Sentry. */
 export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Promise<Connection[]>) {
   const load = async (): Promise<Record<string, RepoRecord>> =>
     ((await orca.storage.get(STORAGE_KEY)) as Record<string, RepoRecord> | null) ?? {}
-  const save = (records: Record<string, RepoRecord>) => orca.storage.set(STORAGE_KEY, records)
+
+  /** Every write is a load-change-save under one queue, so a slow scan can't overwrite an edit or a
+   *  Connection removal that landed while it waited on Sentry. */
+  let writing: Promise<unknown> = Promise.resolve()
+  function write(change: (records: Record<string, RepoRecord>) => void | Promise<void>): Promise<void> {
+    const run = async () => {
+      const records = await load()
+      await change(records)
+      await orca.storage.set(STORAGE_KEY, records)
+    }
+    const next = writing.then(run, run)
+    writing = next.catch(() => undefined)
+    return next
+  }
 
   /** The Orca repos (§5.3): git projects from `project.list`; null when it fails. #61 decides
    *  whether folders belong. */
@@ -130,11 +143,17 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
   const detected = new Map<string, { kind: 'several'; candidates: Candidate[] } | { kind: 'none' }>()
 
   /** Changes one repo's record; a change ends any "Detect again" result shown under it. */
-  async function change(projectId: string, next: (record: RepoRecord) => RepoRecord): Promise<void> {
-    const records = await load()
-    records[projectId] = next(records[projectId] ?? {})
+  function change(projectId: string, next: (record: RepoRecord) => RepoRecord): Promise<void> {
     detected.delete(projectId)
-    await save(records)
+    return write((records) => {
+      records[projectId] = next(records[projectId] ?? {})
+    })
+  }
+
+  /** The candidates whose Connection still exists, so a scan never maps to a removed one. */
+  async function stillConnected(candidates: Candidate[]): Promise<Candidate[]> {
+    const ids = new Set((await loadConnections()).map((c) => c.id))
+    return candidates.filter((c) => ids.has(c.connectionId))
   }
 
   const mappedAuto = (candidate: Candidate): RepoRecord => ({
@@ -147,26 +166,28 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
   async function scanUnmapped(): Promise<void> {
     const listed = await orcaRepos()
     if (!listed) return
-    const records = await load()
-    const unmapped = listed.repos.filter(
-      (repo) => isLocal(repo) && !records[repo.id]?.mapping && !records[repo.id]?.notUsingSentry
-    )
+    const isUnmapped = (record: RepoRecord | undefined) => !record?.mapping && !record?.notUsingSentry
+    const before = await load()
+    const unmapped = listed.repos.filter((repo) => isLocal(repo) && isUnmapped(before[repo.id]))
     if (unmapped.length === 0) return
     const { indexes: found, complete } = await indexes()
-    for (const repo of unmapped) {
-      const candidates = await detect(repo, found)
-      const record = records[repo.id] ?? {}
-      if (candidates.length === 1 && complete) {
-        const [only] = candidates as [Candidate]
-        records[repo.id] = mappedAuto(only)
-      } else if (candidates.length > 1) {
-        records[repo.id] = { ...record, suggested: candidates }
-      } else if (complete && record.suggested) {
-        const { suggested: _gone, ...rest } = record
-        records[repo.id] = rest
+    const results = await Promise.all(unmapped.map(async (repo) => [repo.id, await detect(repo, found)] as const))
+    const connected = new Map(await Promise.all(results.map(async ([id, c]) => [id, await stillConnected(c)] as const)))
+    // Applied last, to each repo that is still unmapped: an edit made meanwhile wins.
+    await write((records) => {
+      for (const [projectId, candidates] of connected) {
+        const record = records[projectId] ?? {}
+        if (!isUnmapped(record)) continue
+        if (candidates.length === 1 && complete) {
+          records[projectId] = mappedAuto(candidates[0]!)
+        } else if (candidates.length > 1) {
+          records[projectId] = { ...record, suggested: candidates }
+        } else if (complete && record.suggested) {
+          const { suggested: _gone, ...rest } = record
+          records[projectId] = rest
+        }
       }
-    }
-    await save(records)
+    })
   }
 
   return {
@@ -199,7 +220,7 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
      *  (manual), keeping the mapped remote (§5.2, §5.3). */
     async map(projectId: string, connectionId: string, projectIds: string[]): Promise<Result> {
       if (projectIds.length === 0) return refuse('Pick at least one project')
-      if (!(await loadConnections()).some((c) => c.id === connectionId)) return refuse('This Connection was removed')
+      if (!(await loadConnections()).some((c) => c.id === connectionId)) return refuse(REMOVED)
       await change(projectId, ({ mappedRemote }) => ({
         mapping: { connectionId, projectIds: [...new Set(projectIds)], origin: 'manual' },
         ...(mappedRemote ? { mappedRemote } : {})
@@ -210,7 +231,7 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
     /** The projects a Connection's token can see, to tick for a manual mapping (§5.2). */
     async projects(connectionId: string): Promise<{ ok: true; projects: SentryProject[] } | Refusal> {
       const connection = (await loadConnections()).find((c) => c.id === connectionId)
-      if (!connection) return refuse('This Connection was removed')
+      if (!connection) return refuse(REMOVED)
       const token = await orca.secrets.get(tokenKey(connectionId))
       const result = token
         ? await getAllPages<SentryProject>(connection.apiBaseUrl, `organizations/${connection.orgSlug}/projects/`, token)
@@ -227,9 +248,11 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
       const repo = (await orcaRepos())?.repos.find((r) => r.id === projectId)
       if (!repo) return refuse('This repo is no longer in Orca')
       if (!isLocal(repo)) return refuse("Can't read git on a remote host")
+      if ((await load())[projectId]?.notUsingSentry) return refuse('This repo is marked Not using Sentry')
       const { indexes: found } = await indexes()
-      const candidates = await detect(repo, found)
+      const candidates = await stillConnected(await detect(repo, found))
       const record = (await load())[projectId] ?? {}
+      if (record.notUsingSentry) return refuse('This repo is marked Not using Sentry')
       if (candidates.length === 1) {
         await change(projectId, () => mappedAuto(candidates[0]!))
       } else if (record.mapping) {
@@ -261,16 +284,22 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
     },
 
     /** Deletes a removed Connection's Repo mappings; their repos are Not mapped again (§4.4). */
-    async removeConnection(connectionId: string): Promise<void> {
-      const records = await load()
-      for (const [projectId, record] of Object.entries(records)) {
-        if (record.mapping?.connectionId === connectionId) delete records[projectId]
-        else if (record.suggested?.some((c) => c.connectionId === connectionId)) {
-          const left = record.suggested.filter((c) => c.connectionId !== connectionId)
-          records[projectId] = left.length > 0 ? { ...record, suggested: left } : {}
+    removeConnection(connectionId: string): Promise<void> {
+      return write((records) => {
+        for (const [projectId, record] of Object.entries(records)) {
+          if (record.mapping?.connectionId === connectionId) delete records[projectId]
+          else if (record.suggested?.some((c) => c.connectionId === connectionId)) {
+            const left = record.suggested.filter((c) => c.connectionId !== connectionId)
+            // One candidate left isn't a suggestion (§5.1): Not mapped, and the next scan decides.
+            records[projectId] = left.length > 1 ? { ...record, suggested: left } : {}
+          }
         }
-      }
-      await save(records)
+        for (const [projectId, result] of detected) {
+          if (result.kind === 'several' && result.candidates.some((c) => c.connectionId === connectionId)) {
+            detected.delete(projectId)
+          }
+        }
+      })
     },
 
     /** Deletes the records of repos gone from `project.list` (§5.4). Nothing goes when the list
@@ -279,11 +308,9 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
       const listed = await orcaRepos()
       if (!listed || listed.repos.length === 0 || !listed.complete) return
       const present = new Set(listed.repos.map((r) => r.id))
-      const records = await load()
-      const gone = Object.keys(records).filter((id) => !present.has(id))
-      if (gone.length === 0) return
-      for (const id of gone) delete records[id]
-      await save(records)
+      await write((records) => {
+        for (const id of Object.keys(records)) if (!present.has(id)) delete records[id]
+      })
     },
 
     /** Settings → Repos (§5.3): every Orca repo with its status. */
@@ -297,10 +324,14 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
         const known = projectNames.get(connectionId) ?? []
         return ids.map((id) => ({ id, slug: known.find((p) => p.id === id)?.slug ?? id }))
       }
+      const candidateView = (c: Candidate) => ({
+        connection: { id: c.connectionId, name: nameOf(c.connectionId) },
+        projects: projectsOf(c.connectionId, c.projectIds)
+      })
       return listed.repos.map((repo): RepoRow => {
         const record = records[repo.id] ?? {}
         const result = detected.get(repo.id)
-        const base = {
+        const common = {
           projectId: repo.id,
           name: repo.name,
           remoteHost: !isLocal(repo),
@@ -311,10 +342,7 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
                     ? { kind: 'none' as const }
                     : {
                         kind: 'several' as const,
-                        candidates: result.candidates.map((c) => ({
-                          connection: { id: c.connectionId, name: nameOf(c.connectionId) },
-                          projects: projectsOf(c.connectionId, c.projectIds)
-                        }))
+                        candidates: result.candidates.map(candidateView)
                       }
               }
             : {}),
@@ -323,24 +351,21 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
         if (record.mapping) {
           const { connectionId, projectIds, origin } = record.mapping
           return {
-            ...base,
+            ...common,
             status: origin === 'auto' ? 'Mapped (auto)' : 'Mapped (manual)',
             connection: { id: connectionId, name: nameOf(connectionId) },
             projects: projectsOf(connectionId, projectIds)
           }
         }
-        if (record.notUsingSentry) return { ...base, status: 'Not using Sentry' }
+        if (record.notUsingSentry) return { ...common, status: 'Not using Sentry' }
         if (record.suggested) {
           return {
-            ...base,
+            ...common,
             status: 'Suggested',
-            candidates: record.suggested.map((c) => ({
-              connection: { id: c.connectionId, name: nameOf(c.connectionId) },
-              projects: projectsOf(c.connectionId, c.projectIds)
-            }))
+            candidates: record.suggested.map(candidateView)
           }
         }
-        return { ...base, status: 'Not mapped' }
+        return { ...common, status: 'Not mapped' }
       })
     }
   }
