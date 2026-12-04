@@ -1,5 +1,5 @@
-// The release script (spec §13.3 step 1): bumps the manifest version, the proxy package and the
-// manifest's `mcpServers` pin to one version, and commits "Release vX.Y.Z". The Release workflow
+// The release script (spec §13.3 step 1): bumps the manifest version, the proxy package, the
+// manifest's `mcpServers` pin and the worker's PLUGIN_VERSION to one version, and commits "Release vX.Y.Z". The Release workflow
 // uses `--notes` to print the version's CHANGELOG.md section for the GitHub release (§13.1).
 //
 //   node scripts/release.ts 0.2.0
@@ -13,6 +13,9 @@ import { promisify } from 'node:util'
 const run = promisify(execFile)
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/
 const PROXY_PACKAGE = '@frankgraave/sentry-for-orca-mcp'
+/** The worker's own copy of the version, which `sentry_status` and the proxy handshake report. */
+const PLUGIN_VERSION_FILE = 'src/agent-protocol.ts'
+const pluginVersion = (version: string) => `export const PLUGIN_VERSION = '${version}'`
 
 type Result = { ok: true; from: string } | { ok: false; message: string }
 
@@ -73,6 +76,8 @@ export async function release(root: string, version: string): Promise<Result> {
   const proxyVersion = (JSON.parse(await readFile(file('proxy/package.json'), 'utf8')) as { version: string }).version
   if (proxyVersion !== from) return { ok: false, message: `proxy/package.json is ${proxyVersion}, the manifest ${from}` }
   if (!manifest.includes(`${PROXY_PACKAGE}@${from}`)) return { ok: false, message: `The mcpServers pin isn't ${PROXY_PACKAGE}@${from}` }
+  const constant = await readFile(file(PLUGIN_VERSION_FILE), 'utf8')
+  if (!constant.includes(pluginVersion(from))) return { ok: false, message: `${PLUGIN_VERSION_FILE}'s PLUGIN_VERSION isn't '${from}'` }
 
   const pin = new RegExp(`${escapeRegExp(PROXY_PACKAGE)}@${escapeRegExp(from)}`, 'g')
   await writeFile(file('orca-plugin.json'), withVersion(manifest, from, version).replace(pin, `${PROXY_PACKAGE}@${version}`))
@@ -81,8 +86,9 @@ export async function release(root: string, version: string): Promise<Result> {
   // The lockfile names the package's own version twice: at the top and under `packages[""]`.
   const lock = await readFile(file('proxy/package-lock.json'), 'utf8')
   await writeFile(file('proxy/package-lock.json'), withVersion(lock, from, version, 2))
+  await writeFile(file(PLUGIN_VERSION_FILE), constant.replace(pluginVersion(from), pluginVersion(version)))
 
-  await git('add', 'orca-plugin.json', 'proxy/package.json', 'proxy/package-lock.json')
+  await git('add', 'orca-plugin.json', 'proxy/package.json', 'proxy/package-lock.json', PLUGIN_VERSION_FILE)
   await git('commit', '-q', '-m', `Release v${version}`)
   return { ok: true, from }
 }
