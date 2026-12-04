@@ -1,0 +1,54 @@
+name: CI
+
+# Spec §12.6: on every PR, with no secrets. The proxy package's tests join when proxy/ exists.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # The Orca release whose plugin CLI checks this plugin. Bump it deliberately, with its checksum.
+  ORCA_VERSION: 1.4.284
+  ORCA_DEB_SHA256: e3704a70510e1e48b4d21306d3fc359e6b593db9e1226a73fb2f5bc49b326c4d
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Why the .deb and not orca-server: only the desktop build ships orca/testing, which
+      # `orca plugin test` and `check` need. Its CLI runs on plain Node; nothing is installed.
+      - name: Install the Orca plugin CLI
+        run: |
+          deb="$RUNNER_TEMP/orca.deb"
+          curl -fsSL -o "$deb" "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-ide_${ORCA_VERSION}_amd64.deb"
+          echo "${ORCA_DEB_SHA256}  $deb" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/orca" "$RUNNER_TEMP/bin"
+          dpkg-deb --fsys-tarfile "$deb" | tar -x -C "$RUNNER_TEMP/orca" ./opt/Orca/resources/app.asar.unpacked
+          rm "$deb"
+          cat > "$RUNNER_TEMP/bin/orca" <<EOF
+          #!/bin/sh
+          exec node "$RUNNER_TEMP/orca/opt/Orca/resources/app.asar.unpacked/out/cli/index.js" "\$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/orca"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Validate
+        run: orca plugin validate .
+
+      - name: Test
+        run: orca plugin test .
+
+      - name: Check
+        run: orca plugin check .
