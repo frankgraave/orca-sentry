@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
-    "record-fixtures": "node scripts/record-fixtures.ts"
+    "record-fixtures": "node scripts/record-fixtures.ts",
+    "release": "node scripts/release.ts"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

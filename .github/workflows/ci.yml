@@ -25,24 +25,10 @@ jobs:
         with:
           node-version: 24
 
-      # Why the .deb and not orca-server: only the desktop build ships orca/testing, which
-      # `orca plugin test` and `check` need. Its CLI runs on plain Node; nothing is installed.
-      - name: Install the Orca plugin CLI
-        run: |
-          deb="$RUNNER_TEMP/orca.deb"
-          curl -fsSL -o "$deb" "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-ide_${ORCA_VERSION}_amd64.deb"
-          echo "${ORCA_DEB_SHA256}  $deb" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/orca" "$RUNNER_TEMP/bin"
-          # The CLI resolves its packages from resources/node_modules, next to app.asar.unpacked.
-          dpkg-deb --fsys-tarfile "$deb" | tar -x -C "$RUNNER_TEMP/orca" \
-            ./opt/Orca/resources/app.asar.unpacked ./opt/Orca/resources/node_modules
-          rm "$deb"
-          cat > "$RUNNER_TEMP/bin/orca" <<EOF
-          #!/bin/sh
-          exec node "$RUNNER_TEMP/orca/opt/Orca/resources/app.asar.unpacked/out/cli/index.js" "\$@"
-          EOF
-          chmod +x "$RUNNER_TEMP/bin/orca"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/orca-cli
+        with:
+          version: ${{ env.ORCA_VERSION }}
+          sha256: ${{ env.ORCA_DEB_SHA256 }}
 
       - name: Validate
         run: orca plugin validate .

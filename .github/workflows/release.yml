@@ -1,0 +1,175 @@
+name: Release
+
+# Spec §13.3 step 3, started by hand on main once the "Release vX.Y.Z" commit is merged and the
+# smoke test passed (RELEASING.md). Nothing is published until every check passes, and the tag and
+# GitHub release come only after npm has the proxy.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run the checks and `npm publish --dry-run` only; publish, tag and release nothing.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # The same pinned Orca as CI (ci.yml).
+  ORCA_VERSION: 1.4.284
+  ORCA_DEB_SHA256: e3704a70510e1e48b4d21306d3fc359e6b593db9e1226a73fb2f5bc49b326c4d
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Started on another branch, the run fails instead of skipping every job.
+      - name: On main
+        run: |
+          test "$GITHUB_REF" = refs/heads/main || { echo "::error::Release runs on main only, not $GITHUB_REF"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/orca-cli
+        with:
+          version: ${{ env.ORCA_VERSION }}
+          sha256: ${{ env.ORCA_DEB_SHA256 }}
+
+      # One version everywhere (§13.1), with its CHANGELOG.md section, and not released before.
+      - name: Version
+        id: version
+        run: |
+          version=$(node -p "require('./orca-plugin.json').version")
+          proxy=$(node -p "require('./proxy/package.json').version")
+          pin=$(node -p "require('./orca-plugin.json').contributes.mcpServers[0].args.at(-1)")
+          test "$proxy" = "$version" || { echo "::error::proxy/package.json is $proxy, the manifest $version"; exit 1; }
+          test "$pin" = "@frankgraave/sentry-for-orca-mcp@$version" || { echo "::error::the mcpServers pin is $pin"; exit 1; }
+          node scripts/release.ts --notes "$version" > /dev/null
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "::error::v$version is already tagged"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Validate's warnings count as failures for a release (§13.3).
+      - name: Validate
+        run: |
+          out="$RUNNER_TEMP/validate.json"
+          orca plugin validate . --json > "$out"
+          jq -e '(.result.warnings // []) | length == 0' "$out" > /dev/null || {
+            jq -r '.result.warnings[] | "::error::validate: \(.)"' "$out"; exit 1; }
+
+      - name: Install the proxy's dependencies
+        working-directory: proxy
+        run: npm ci
+
+      # The plugin's end-to-end test starts the built proxy.
+      - name: Proxy tests
+        working-directory: proxy
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Test
+        run: orca plugin test .
+
+      - name: Check
+        run: orca plugin check .
+
+      # Made before anything is published, so nothing after npm publish can fail on them.
+      - name: Notes and catalog entry
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Outside the checkout, so the tree stays exactly the commit.
+          out="$RUNNER_TEMP/release"
+          mkdir "$out"
+          node scripts/release.ts --notes "$VERSION" > "$out/notes.md"
+          # The `releases` entry to paste into the community catalog (§13.2).
+          orca plugin release-entry . --json | jq -e '.result.entry' > "$out/release-entry.json"
+          cat "$out/release-entry.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # npm trusted publishing trusts this workflow in this environment; no npm token exists.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+
+      - name: Build
+        working-directory: proxy
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish the proxy
+        working-directory: proxy
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          # A pre-release never becomes `latest`.
+          tag=latest
+          case "$VERSION" in *-*) tag=next ;; esac
+          flags="--provenance --access public --tag $tag"
+          if [ "$DRY_RUN" = "true" ]; then flags="$flags --dry-run"; fi
+          npm publish $flags
+
+  release:
+    needs: [checks, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/
+
+      - name: Tag and GitHub release
+        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag "v$VERSION" "$GITHUB_SHA"
+          git push origin "v$VERSION"
+          prerelease=
+          case "$VERSION" in *-*) prerelease=--prerelease ;; esac
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/release/notes.md" $prerelease "$RUNNER_TEMP/release/release-entry.json"
