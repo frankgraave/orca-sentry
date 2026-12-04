@@ -112,13 +112,13 @@ function ConnectionCard({ connection }: { connection: ConnectionView }) {
           <EditForm connection={connection} edit={mine} />
         ) : (
           <Grid columns={3} gap="sm">
-            <Button variant="outline" disabled={waiting} onPress={() => start('replace')}>
+            <Button variant="outline" tone="accent" disabled={waiting} onPress={() => start('replace')}>
               Replace token
             </Button>
-            <Button variant="outline" disabled={waiting} onPress={() => start('rename')}>
+            <Button variant="outline" tone="accent" disabled={waiting} onPress={() => start('rename')}>
               Rename
             </Button>
-            <Button variant="outline" disabled={waiting} onPress={() => void startRemove()}>
+            <Button variant="outline" tone="danger" disabled={waiting} onPress={() => void startRemove()}>
               Remove
             </Button>
           </Grid>
@@ -162,7 +162,7 @@ function EditForm({
         />
       </Field>
       <Grid columns={2} gap="sm">
-        <Button variant="outline" disabled={waiting || edit.value.trim() === ''} onPress={() => void submit()}>
+        <Button variant="outline" tone="accent" disabled={waiting || edit.value.trim() === ''} onPress={() => void submit()}>
           {replacing ? 'Save token' : 'Save name'}
         </Button>
         <Button variant="outline" disabled={waiting} onPress={() => set(editing, null)}>
