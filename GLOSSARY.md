@@ -5,7 +5,7 @@ An Orca plugin that brings Sentry errors into Orca, so people and agents can go 
 ## Language
 
 **Connection**:
-One authenticated link from an Orca host to one Sentry organisation on one Sentry instance (sentry.io or self-hosted). A host can have several.
+One authenticated link from an Orca host to one Sentry organisation on sentry.io. A host can have several.
 _Avoid_: Account, integration, instance
 
 **Repo mapping**:
