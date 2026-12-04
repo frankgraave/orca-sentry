@@ -2,6 +2,10 @@
 
 Sentry for Orca and its MCP proxy, `@frankgraave/sentry-for-orca-mcp`, share one version (spec §13.1). "Breaking" means a settings or storage migration, or an incompatible change to agent tool names or parameters.
 
+## 0.1.4
+
+- **Listing:** the cover and screenshots are 1280×800, 2.0 MB in all instead of 4.6 MB, so the plugin directory doesn't hold the version back for its size. The Issue screen screenshot shows the file button without "in".
+
 ## 0.1.3
 
 - **Fix in worktree:** the default prompt names the `sentry-for-orca` MCP server, so the agent doesn't reach for another Sentry connector. A template you changed keeps your text.
