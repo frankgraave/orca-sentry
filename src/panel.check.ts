@@ -107,6 +107,18 @@ export default defineCheck({
       'issue.source': { ok: true, lines: PAY_TS.map((text, at) => ({ number: 84 + at, text })) }
     }
   },
+  // A long file path: the file button keeps the row to itself.
+  'issue-screen-long-path': {
+    requests: {
+      'inbox.get': SHOWN,
+      'panel.takeTarget': { target: { screen: 'issue', issueId: NODE_3.id } },
+      'issue.get': {
+        ok: true,
+        issue: { ...NODE_3, location: { file: 'packages/checkout/src/providers/payments/stripe-connect-adapter.ts', line: 1288 } }
+      },
+      'issue.source': { ok: true, lines: PAY_TS.map((text, at) => ({ number: 84 + at, text })) }
+    }
+  },
   // No worktree of the repo is open: the source view and file button ask for one (§7.4).
   'issue-screen-no-worktree': {
     requests: {
