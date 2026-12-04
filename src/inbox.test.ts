@@ -41,37 +41,44 @@ function issue(id: string, fields: Record<string, unknown> = {}) {
   }
 }
 
+/** The Connection the repo `api` is mapped under. */
+const C1 = () => ({
+  id: 'c1',
+  name: 'OrcaSen',
+  apiBaseUrl: sentry.url,
+  orgSlug: 'orcasen',
+  orgId: '4512539974631424',
+  userId: '5244445',
+  status: 'OK'
+})
+
 /** A worker with the repo `api` mapped to `projectIds` under Connection c1, focused on worktree api-1. */
-async function start(options: { projectIds?: string[]; storage?: Record<string, unknown> } = {}) {
+async function start(
+  options: { projectIds?: string[]; storage?: Record<string, unknown>; secrets?: Record<string, string> } = {}
+) {
   const host = mockHost({
     results: {
       'project.list': {
-        projects: [{ id: 'api', name: 'api', kind: 'git', hostId: 'local', path: '/repos/api' }],
+        projects: [
+          { id: 'api', name: 'api', kind: 'git', hostId: 'local', path: '/repos/api' },
+          { id: 'web', name: 'web', kind: 'git', hostId: 'local', path: '/repos/web' }
+        ],
         truncated: false
       },
       'workspace.list': {
         workspaces: [
-          { id: 'api-1', kind: 'worktree', name: 'api-1', projectId: 'api', path: '/w', branch: 'b', hostId: 'local' }
+          { id: 'api-1', kind: 'worktree', name: 'api-1', projectId: 'api', path: '/w', branch: 'b', hostId: 'local' },
+          { id: 'web-1', kind: 'worktree', name: 'web-1', projectId: 'web', path: '/v', branch: 'b', hostId: 'local' }
         ],
         truncated: false
       }
     },
     storage: {
-      connections: [
-        {
-          id: 'c1',
-          name: 'OrcaSen',
-          apiBaseUrl: sentry.url,
-          orgSlug: 'orcasen',
-          orgId: '4512539974631424',
-          userId: '5244445',
-          status: 'OK'
-        }
-      ],
+      connections: [C1()],
       repos: { api: { mapping: { connectionId: 'c1', projectIds: options.projectIds ?? [NODE], origin: 'manual' } } },
       ...(options.storage as Record<string, never>)
     },
-    secrets: { 'connection:c1:token': 'sntryu_test' }
+    secrets: { 'connection:c1:token': 'sntryu_test', ...options.secrets }
   })
   const worker = await mountWorker(main, { host })
   await worker.emit('workspace.changed', {
@@ -343,5 +350,85 @@ test('the refresh icon polls at once, through a backoff (§6.2, §6.5)', async (
   assert.deepEqual(view.inbox?.rows.map((row) => row.id), ['1'])
   assert.equal(view.connection?.status, 'OK')
   assert.equal(typeof view.updatedAt, 'number')
+  await worker.deactivate()
+})
+
+test('a 429 waits until X-Sentry-Rate-Limit-Reset; a 401 makes the Connection Rejected and stops its polls (§6.5, §12.5 item 1)', async () => {
+  const now = Date.parse('2026-12-04T09:00:00Z')
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now })
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, { detail: 'slow down' }, {
+    status: 429,
+    headers: { 'X-Sentry-Rate-Limit-Reset': String((now + 150_000) / 1000) }
+  })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  const { host, worker } = await start()
+  assert.equal(issueRequests().length, 1)
+  assert.equal(storedStatus(host), 'OK')
+
+  mock.timers.tick(60_000)
+  await settle()
+  mock.timers.tick(60_000) // 09:02, still before the reset at 09:02:30
+  await settle()
+  assert.equal(issueRequests().length, 1)
+
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, { detail: 'Invalid token' }, { status: 401 })
+  mock.timers.tick(60_000) // 09:03
+  await until(() => storedStatus(host) === 'Rejected')
+  assert.equal(issueRequests().length, 2)
+  await until(() => lastStatusBar(host)?.text === 'Sentry: token rejected · –')
+
+  mock.timers.tick(60_000)
+  await settle()
+  assert.equal(issueRequests().length, 2)
+  await worker.deactivate()
+})
+
+test('a Connection in backoff does not hold up the shown repo of another Connection (§12.5 item 1)', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-04T09:00:00Z') })
+  sentry.set('GET /api/0/organizations/gone/', { detail: 'boom' }, { status: 503 })
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200, headers: { 'X-Hits': '1' } })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  const other = { ...C1(), id: 'c2', name: 'Gone', orgSlug: 'gone' }
+  const { host, worker } = await start({
+    storage: { connections: [C1(), other] },
+    secrets: { 'connection:c2:token': 'sntryu_2' }
+  })
+
+  mock.timers.tick(10 * 60_000)
+  await until(() => (host.data().storage.connections as { status: string }[])[1]?.status === 'Unreachable')
+  await settle()
+  const before = issueRequests().length
+  mock.timers.tick(60_000)
+  await until(() => issueRequests().length === before + 2)
+  assert.equal((await worker.request('inbox.get')).connection?.status, 'OK')
+  await worker.deactivate()
+})
+
+test('switching the shown repo ends no Skip: only a poll covering its project does (§7.3 trigger 3, §12.5 item 7)', async () => {
+  const WEB_PROJECT = '4512599999999999'
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200 })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  const { host, worker } = await start({
+    storage: {
+      repos: {
+        api: { mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'manual' } },
+        web: { mapping: { connectionId: 'c1', projectIds: [WEB_PROJECT], origin: 'manual' } }
+      }
+    }
+  })
+  await worker.request('inbox.skip', { issueId: '1' })
+
+  // Another mapped repo gets focus; its poll covers only its own project and returns nothing.
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [], { status: 200 })
+  await worker.emit('workspace.changed', { context: { workspaceId: 'web-1', branch: 'b', displayName: 'web-1', terminals: [] } })
+  assert.equal((await worker.request('inbox.get')).shownRepo?.name, 'web')
+  assert.deepEqual(Object.keys(host.data().storage.skips as object), ['c1:1'])
+
+  // Back on api, issue 1 is still in its Inbox and still skipped.
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200 })
+  await worker.emit('workspace.changed', { context: { workspaceId: 'api-1', branch: 'b', displayName: 'api-1', terminals: [] } })
+  const view = await worker.request('inbox.get')
+  assert.deepEqual(view.inbox?.rows, [])
+  assert.equal(view.skipped, 1)
   await worker.deactivate()
 })
