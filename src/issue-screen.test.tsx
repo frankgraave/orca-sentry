@@ -61,6 +61,7 @@ function issueView(id: string, fields: Partial<IssueView> = {}): IssueView {
     link: { worktree: { id: 'api-1', name: 'api-1' }, linked: false },
     linkedHere: false,
     openWorktree: null,
+    canFix: true,
     ...fields
   }
 }
@@ -288,5 +289,44 @@ test('on a target repo other than the shown repo, Link is hidden and the solid b
   assert.equal(view.find({ role: 'button', text: /^Link to/ }), null)
   assert.ok(view.find({ role: 'button', text: 'Open web-1' }))
   assert.ok(view.find({ type: 'Badge', text: 'Linked here' }))
+  await view.unmount()
+})
+
+test('Fix in worktree opens prefilled: the slug name, the default agent and the rendered template; Create sends them and returns to the Sentry issue (§7.5)', async () => {
+  let gets = 0
+  const { view, sent } = await openFirst({
+    'issue.get': (input: unknown) => (++gets, { ok: true, issue: issueView((input as { issueId: string }).issueId) }),
+    'fix.settings': { template: 'Fix {{shortId}} ({{reason}})\nRelease {{release}}\n{{foo}}', templateChanged: true, agent: 'codex', agentChanged: true },
+    'issue.fix': { ok: true, worktree: { id: 'api-9', name: 'api-9' } }
+  })
+  await view.press({ role: 'button', text: 'Fix in worktree' })
+  assert.equal(view.valueOf({ label: 'Worktree name' }), 'sentry/node-1-error-1')
+  assert.equal(view.valueOf({ label: 'Agent' }), 'codex')
+  assert.equal(view.valueOf({ label: 'Prompt' }), 'Fix NODE-1 (Regression)\nRelease verify@0.1.1\n{{foo}}')
+
+  await view.type({ label: 'Prompt' }, 'Just this once', { replace: true })
+  await view.press({ role: 'button', text: 'Create worktree' })
+  assert.deepEqual(requestsOf(sent, 'issue.fix'), [{ issueId: '1', name: 'sentry/node-1-error-1', agent: 'codex', prompt: 'Just this once' }])
+  // Back on the Issue screen, fetched again.
+  assert.ok(view.find({ role: 'button', text: 'Fix in worktree' }))
+  assert.equal(gets, 2)
+  await view.unmount()
+})
+
+test("with no agent the prompt is hidden; Orca's error shows in the Callout and the screen stays (§7.5)", async () => {
+  const { view, sent } = await openFirst({ 'issue.fix': { ok: false, message: "Couldn't create the worktree: Orca could not complete this action" } })
+  await view.press({ role: 'button', text: 'Fix in worktree' })
+  await view.select({ label: 'Agent' }, 'none')
+  assert.equal(view.find({ label: 'Prompt' }), null)
+  await view.press({ role: 'button', text: 'Create worktree' })
+  assert.equal((requestsOf(sent, 'issue.fix')[0] as { agent: string }).agent, 'none')
+  assert.ok(view.find({ type: 'Callout', label: "Couldn't create the worktree: Orca could not complete this action" }))
+  assert.ok(view.find({ role: 'button', text: 'Create worktree' }))
+  await view.unmount()
+})
+
+test('a repo on a remote host offers no Fix in worktree (§7.5)', async () => {
+  const { view } = await openFirst({ 'issue.get': { ok: true, issue: issueView('1', { canFix: false }) } })
+  assert.equal(view.find({ role: 'button', text: 'Fix in worktree' }), null)
   await view.unmount()
 })

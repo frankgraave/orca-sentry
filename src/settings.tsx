@@ -25,12 +25,19 @@ import {
   type ConnectionView
 } from 'orca'
 import './protocol'
+import { FixTab, loadFixSettings } from './fix-tab'
 import { Repos } from './repos-tab'
 
 /** The Settings tab on show; a status bar click target can pick it (§6.7). */
-export type SettingsTab = 'repos' | 'connections'
+export type SettingsTab = 'repos' | 'connections' | 'fix'
 /** The Settings tab on show. */
 export const settingsTab = atom<SettingsTab>('repos')
+
+/** Shows a Settings tab; the Fix tab loads its settings as it opens. */
+export function showSettingsTab(tab: SettingsTab): void {
+  set(settingsTab, tab)
+  if (tab === 'fix') loadFixSettings()
+}
 
 type Removal = { repoMappings: number; linkedIssues: number; unfinishedOnMergeRuns: number }
 
@@ -69,15 +76,18 @@ async function whileBusy<T>(work: () => Promise<T>): Promise<T> {
 
 const STATUS_TONE = { OK: 'success', Rejected: 'danger', Unreachable: 'warning' } as const
 
-/** The Settings screen; the Fix tab comes with Fix in worktree. */
+/** The Settings screen (§7.6): Repos, Connections and Fix. */
 export function Settings() {
   return (
-    <Tabs label="Settings" value={read(settingsTab)} onChange={(tab) => set(settingsTab, tab as SettingsTab)}>
+    <Tabs label="Settings" value={read(settingsTab)} onChange={(tab) => showSettingsTab(tab as SettingsTab)}>
       <Tab value="repos" label="Repos">
         <Repos connections={read(connections)} />
       </Tab>
       <Tab value="connections" label="Connections">
         <Connections />
+      </Tab>
+      <Tab value="fix" label="Fix">
+        <FixTab />
       </Tab>
     </Tabs>
   )

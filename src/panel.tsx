@@ -2,10 +2,11 @@
 // Orca strips the types and compiles the JSX when the panel loads.
 import { atom, Button, plugin, read, Row, set, Stack, type PanelContext, type ReadonlyAtom } from 'orca'
 import { InboxScreen, loadInbox } from './inbox-screen'
-import { closeIssue, IssueScreen, openedIssue, openIssue } from './issue-screen'
+import { fixDraft, FixScreen } from './fix-screen'
+import { closeIssue, IssueScreen, openedIssue, openIssue, reloadIssue } from './issue-screen'
 import './protocol'
 import { loadRepos } from './repos-tab'
-import { loadConnections, Settings, settingsTab } from './settings'
+import { loadConnections, Settings, showSettingsTab } from './settings'
 
 /** The screen on show (§7.2): the Inbox, or Settings. */
 const screen = atom<'inbox' | 'settings'>('inbox')
@@ -22,13 +23,14 @@ function takeTargetIfVisible(): void {
   targetWanted = false
   void plugin.request('panel.takeTarget').then(({ target }) => {
     if (!target) return
+    set(fixDraft, null)
     if (target.screen === 'issue') {
       set(screen, 'inbox')
       return openIssue(target.issueId, null)
     }
     closeIssue()
     set(screen, target.screen)
-    if (target.screen === 'settings') set(settingsTab, target.tab)
+    if (target.screen === 'settings') showSettingsTab(target.tab)
   })
 }
 
@@ -68,12 +70,14 @@ export default function Panel() {
       </Row>
       <Settings />
     </Stack>
+  ) : read(fixDraft) ? (
+    <FixScreen onCreated={reloadIssue} />
   ) : read(openedIssue) ? (
     <IssueScreen />
   ) : (
     <InboxScreen
       openSettings={(tab) => {
-        if (tab) set(settingsTab, tab)
+        if (tab) showSettingsTab(tab)
         set(screen, 'settings')
       }}
     />

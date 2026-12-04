@@ -131,7 +131,13 @@ declare module 'orca' {
     linkedHere: boolean
     /** The worktree the solid Open <worktree> button shows, once linked there (§7.4 item 6). */
     openWorktree: { id: string; name: string } | null
+    /** Fix in worktree is offered: the target repo is on this machine, not an SSH or runtime host (§7.5). */
+    canFix: boolean
   }
+  /** The agents Fix in worktree offers, as Orca's own ids; `none` starts no agent (§8.3). */
+  type FixAgent = 'claude' | 'codex' | 'none'
+  /** Settings → Fix (§7.6, §8.3): what applies, and whether each was changed from the built-in. */
+  type FixSettings = { template: string; templateChanged: boolean; agent: FixAgent; agentChanged: boolean }
   /** A Resolve, Archive, Take, Skip or comment that went through, for the feedback Callout (§7.2). */
   type Feedback = { id: string; message: string }
   /** A triage action on the Issue screen (§7.4 item 6). */
@@ -221,6 +227,15 @@ declare module 'orca' {
     'issue.unlink': { input: { issueId: string }; output: { ok: true; feedback: Feedback } | Refused }
     /** Opens a frame's file in the Sentry issue's worktree, at the top (§7.4 item 3). */
     'issue.openFile': { input: { issueId: string; file: string }; output: { ok: true } | Refused }
+    /** Fix in worktree (§7.5): creates the worktree in the target repo, then links the Sentry issue to it. */
+    'issue.fix': {
+      input: { issueId: string; name: string; agent: FixAgent; prompt: string }
+      output: { ok: true; worktree: { id: string; name: string } } | Refused
+    }
+    /** The prompt template and default agent that apply (§8.3). */
+    'fix.settings': { output: FixSettings }
+    /** Saves the template and / or default agent; `null` is Reset to default (§7.6 Fix). */
+    'fix.save': { input: { template?: string | null; agent?: FixAgent | null }; output: FixSettings }
     /** Shows a linked worktree in Orca (§7.4 Open <worktree>). */
     'issue.openWorktree': { input: { worktreeId: string }; output: { ok: true } | Refused }
     /** The source around a frame's line, from the Sentry issue's worktree on disk (§7.4 Trace). */

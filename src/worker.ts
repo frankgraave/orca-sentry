@@ -1,9 +1,10 @@
 // The plugin's worker (spec §3.2). It holds the plugin's state, makes every Sentry, git and storage
 // call, and runs all polling. Orca starts it when the plugin is enabled and keeps it running,
 // because the manifest declares a status bar item. Orca transpiles this file when it loads.
-import type { PanelScreen, Refused } from 'orca'
+import type { FixAgent, PanelScreen, Refused } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createConnections } from './connections'
+import { createFixSettings } from './fix-settings'
 import { createFocus } from './focus'
 import { createInbox } from './inbox'
 import { createIssues } from './issue'
@@ -185,6 +186,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       void linked.poll()
       return result
     }
+  const fixSettings = createFixSettings(orca)
+  orca.panels.handle('fix.settings', () => fixSettings.read())
+  orca.panels.handle('fix.save', (input) => fixSettings.save(input))
+  orca.panels.handle(
+    'issue.fix',
+    thenLinked(({ issueId, name, agent, prompt }: { issueId: string; name: string; agent: FixAgent; prompt: string }) =>
+      issues.fix(issueId, name, agent, prompt)
+    )
+  )
   orca.panels.handle('issue.link', thenLinked(({ issueId }: { issueId: string }) => issues.link(issueId)))
   orca.panels.handle('issue.unlink', thenLinked(({ issueId }: { issueId: string }) => issues.unlink(issueId)))
   orca.panels.handle('issue.undo', thenLinked(({ feedbackId }: { feedbackId: string }) => issues.undo(feedbackId)))

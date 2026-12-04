@@ -2,6 +2,7 @@
 // sends on mount has an answer, and every request is recorded.
 import type { InboxView } from 'orca'
 import { mockHost } from 'orca/testing'
+import { DEFAULT_TEMPLATE } from '../src/prompt'
 
 /** The Inbox with no shown repo (§6.1). */
 export const NO_SHOWN_REPO: InboxView = {
@@ -27,6 +28,7 @@ export function stubWorker(answers: Record<string, unknown> = {}) {
     'repos.list': { repos: [] },
     // No Repo mapping change unlinks anything unless a test says so (§5.3).
     'repos.unlinking': { count: 0, message: null },
+    'fix.settings': { template: DEFAULT_TEMPLATE, templateChanged: false, agent: 'claude', agentChanged: false },
     ...answers
   }
   const requests = Object.fromEntries(
