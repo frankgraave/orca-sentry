@@ -35,7 +35,8 @@ const REMOVED = 'This Connection was removed'
 const NO_KEYRING = 'Saving a token needs a system keyring, and this computer has none. Nothing was saved.'
 const cantReach = (org: string) => `This token can't reach ${org}`
 
-const tokenKey = (id: string) => `connection:${id}:token`
+/** The secrets key of a Connection's token (§2.1). */
+export const tokenKey = (id: string) => `connection:${id}:token`
 
 const refuse = (message: string): Refusal => ({ ok: false, message })
 

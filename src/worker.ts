@@ -4,6 +4,7 @@
 import type { PanelScreen } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createConnections } from './connections'
+import { createRepoMapping } from './repo-mapping'
 import './protocol'
 import { showPanel } from './show-panel'
 
@@ -19,6 +20,12 @@ let stop: (() => void) | undefined
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const connections = createConnections(orca)
+  const repos = createRepoMapping(orca, connections.load)
+  /** Automatic mapping for unmapped repos (§5.1), then the panel lists them again. */
+  const scanRepos = async () => {
+    await repos.scan()
+    orca.panels.post('repos.changed', {})
+  }
   /** Signal 1 (§6.7): a Connection is Rejected. */
   let tokenRejected = false
   // The status bar click target (§6.7): kept until the panel takes it or it expires. `hinted` is
@@ -60,6 +67,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return { target }
   })
 
+  orca.panels.handle('repos.scan', async () => {
+    await scanRepos()
+    return { ok: true as const }
+  })
+  orca.panels.handle('repos.list', async () => ({ repos: await repos.list() }))
+
   orca.panels.handle('connections.list', async () => ({ connections: await connections.views() }))
   orca.panels.handle('connections.orgs', ({ token }) => connections.orgs(token))
   orca.panels.handle('connections.removal', ({ id }) => connections.removal(id))
@@ -76,15 +89,27 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }
       return result
     }
+  /** Add and Replace token re-run automatic mapping when they go through (§4.1 step 7, §4.3). */
+  const thenScan =
+    <I, O extends { ok: boolean }>(change: (input: I) => Promise<O>) =>
+    async (input: I): Promise<O> => {
+      const result = await change(input)
+      if (result.ok) void scanRepos()
+      return result
+    }
   orca.panels.handle(
     'connections.add',
-    afterConnectionChange(({ token, org, name }: { token: string; org: string; name: string }) =>
-      connections.add(token, org, name)
+    thenScan(
+      afterConnectionChange(({ token, org, name }: { token: string; org: string; name: string }) =>
+        connections.add(token, org, name)
+      )
     )
   )
   orca.panels.handle(
     'connections.replaceToken',
-    afterConnectionChange(({ id, token }: { id: string; token: string }) => connections.replaceToken(id, token))
+    thenScan(
+      afterConnectionChange(({ id, token }: { id: string; token: string }) => connections.replaceToken(id, token))
+    )
   )
   orca.panels.handle(
     'connections.rename',
@@ -114,6 +139,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   await readTokenRejected()
   await drawStatusBar()
+  void scanRepos()
 }
 
 export function deactivate(): void {

@@ -37,6 +37,44 @@ export async function getJson<T>(baseUrl: string, path: string, token: string): 
   }
 }
 
+/** Every page of a list, following the `Link` header's next cursor while it has results. */
+export async function getAllPages<T>(baseUrl: string, path: string, token: string): Promise<SentryResult<T[]>> {
+  const items: T[] = []
+  let url: string | null = `${baseUrl}/api/0/${path}`
+  while (url) {
+    let response: Response
+    try {
+      response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS)
+      })
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'TimeoutError'
+      return { kind: 'unreachable', reason: timedOut ? 'no answer within 10 s' : messageOf(error) }
+    }
+    if (!response.ok) return { kind: 'status', status: response.status }
+    let page: unknown
+    try {
+      page = await response.json()
+    } catch {
+      page = null
+    }
+    if (!Array.isArray(page)) return { kind: 'unreachable', reason: UNEXPECTED }
+    items.push(...(page as T[]))
+    url = nextPage(response.headers.get('link'))
+  }
+  return { kind: 'ok', body: items }
+}
+
+/** The `rel="next"` URL of a Sentry `Link` header, when it says there are more results. */
+function nextPage(link: string | null): string | null {
+  for (const part of link?.split(',') ?? []) {
+    const match = /<([^>]+)>;\s*rel="next";\s*results="true"/.exec(part)
+    if (match) return match[1]!
+  }
+  return null
+}
+
 function messageOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error)
   const cause = (error as { cause?: unknown }).cause

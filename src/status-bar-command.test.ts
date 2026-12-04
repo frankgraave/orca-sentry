@@ -47,7 +47,10 @@ test('a click shows the panel through the orca CLI and leaves the Inbox as the t
   await worker.command(COMMAND)
 
   assert.equal((await readFile(join(dir, 'args'), 'utf8')).trim(), 'plugin open local.sentry --panel sentry')
-  assert.deepEqual(worker.posts, [{ event: 'panel.targetPending', payload: {} }])
+  assert.deepEqual(
+    worker.posts.filter(({ event }) => event === 'panel.targetPending'),
+    [{ event: 'panel.targetPending', payload: {} }]
+  )
   assert.equal(lastTooltip(host), BASE_TOOLTIP)
   assert.deepEqual(await worker.request('panel.takeTarget'), { target: { screen: 'inbox' } })
   assert.deepEqual(await worker.request('panel.takeTarget'), { target: null })
