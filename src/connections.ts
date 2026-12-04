@@ -43,7 +43,7 @@ export const tokenKey = (id: string) => `connection:${id}:token`
 export const refuse = (message: string): Refusal => ({ ok: false, message })
 
 /** Why a failed call failed, for "Couldn't … : <reason>" (§4.1). */
-function reasonOf(result: Exclude<SentryResult<unknown>, { kind: 'ok' }>): string {
+export function reasonOf(result: Exclude<SentryResult<unknown>, { kind: 'ok' }>): string {
   return result.kind === 'status' ? `Sentry answered ${result.status}` : result.reason
 }
 

@@ -62,6 +62,59 @@ declare module 'orca' {
     noAccess: boolean
   }
 
+  /** One stack frame on the Trace tab (§7.4), in the order shown: crash first. */
+  type FrameView = {
+    /** The frame's file as a path in the worktree (#68), and its line. */
+    file: string
+    line: number | null
+    function: string | null
+    inApp: boolean
+  }
+  /** One row of the Steps tab (§7.4): breadcrumbs oldest first, ending with the error. */
+  type StepView = { time: string; type: string; what: string }
+  /** One table of the Info tab (§7.4). */
+  type InfoGroup = { title: 'History' | 'Where' | 'Tags' | 'Ownership'; items: { label: string; value: string }[] }
+  /** One entry of the Activity timeline (§7.4), newest first. */
+  type ActivityView = {
+    id: string
+    kind: 'first seen' | 'resolved' | 'regressed' | 'assigned' | 'comment'
+    text: string
+    at: string
+    by: string | null
+  }
+  /** Where the file button and the Trace source view read from (§7.4): the shown worktree. */
+  type SourceAccess =
+    | { kind: 'worktree'; worktree: { id: string; name: string } }
+    | { kind: 'no worktree'; repo: string }
+    | { kind: 'remote host'; worktree: { id: string; name: string } }
+  /** What the Issue screen shows (§7.4), from the Sentry issue detail and its recommended event. */
+  type IssueView = {
+    id: string
+    shortId: string
+    title: string
+    status: string
+    substatus: string | null
+    priority: string | null
+    permalink: string
+    /** The top in-app frame as `file:line`, for the file button; null without one. */
+    location: { file: string; line: number | null } | null
+    events: number
+    users: number
+    lastSeen: string
+    release: string | null
+    /** For a Regression: the release it came back in, and the one it was resolved in. */
+    regression: { cameBackIn: string | null; resolvedIn: string | null } | null
+    frames: FrameView[]
+    steps: StepView[]
+    info: InfoGroup[]
+    activity: ActivityView[]
+    source: SourceAccess
+  }
+  /** A Resolve, Archive, Take, Skip or comment that went through, for the feedback Callout (§7.2). */
+  type Feedback = { id: string; message: string }
+  /** A triage action on the Issue screen (§7.4 item 6). */
+  type TriageAction = 'resolve' | 'archive' | 'take' | 'skip'
+
   interface PluginRequests {
     /** Runs automatic mapping for every unmapped repo (§5.1); the panel asks when it opens. */
     'repos.scan': { output: { ok: true } }
@@ -123,6 +176,22 @@ declare module 'orca' {
     'inbox.skip': { input: { issueId: string }; output: { ok: true } | Refused }
     /** "bring back": ends the Skips hiding issues of the shown repo's Inbox (§7.3). */
     'inbox.bringBack': { output: { ok: true } }
+    /** Opens the Issue screen on a Sentry issue of the shown repo (§7.4), fetching its detail and
+     *  recommended event, reused for 30 s (§6.3). */
+    'issue.get': { input: { issueId: string }; output: { ok: true; issue: IssueView } | Refused }
+    /** Resolve, Archive, Take or Skip (§7.4 item 6); the feedback's Undo restores the prior state. */
+    'issue.act': { input: { issueId: string; action: TriageAction }; output: { ok: true; feedback: Feedback } | Refused }
+    /** Posts a comment (§7.4 Activity); Undo deletes it. */
+    'issue.comment': { input: { issueId: string; text: string }; output: { ok: true; feedback: Feedback } | Refused }
+    /** Undoes what a feedback Callout reported; a failure reads "Couldn't undo: <reason>" (§7.4). */
+    'issue.undo': { input: { feedbackId: string }; output: { ok: true } | Refused }
+    /** Opens a frame's file in the shown worktree, at the top (§7.4 item 3). */
+    'issue.openFile': { input: { file: string }; output: { ok: true } | Refused }
+    /** The source around a frame's line, from the shown worktree on disk (§7.4 Trace). */
+    'issue.source': {
+      input: { file: string; line: number | null }
+      output: { ok: true; lines: { number: number; text: string }[] } | Refused
+    }
     /** The pending target a status bar click left (§6.7), cleared by taking it. */
     'panel.takeTarget': { output: { target: PanelScreen | null } }
   }

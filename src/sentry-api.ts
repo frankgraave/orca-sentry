@@ -17,10 +17,21 @@ export type SentryResult<T> =
   | { kind: 'status'; status: number }
   | { kind: 'unreachable'; reason: string }
 
-/** One authorised GET within 10 s: the response, whatever its status, or no answer. */
-async function send(url: string, token: string): Promise<Response | { kind: 'unreachable'; reason: string }> {
+/** A write's method and JSON body; a plain GET without. */
+export type Write = { method: 'PUT' | 'POST' | 'DELETE'; body?: unknown }
+
+/** One authorised request within 10 s: the response, whatever its status, or no answer. */
+async function send(url: string, token: string, write?: Write): Promise<Response | { kind: 'unreachable'; reason: string }> {
   try {
-    return await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    return await fetch(url, {
+      method: write?.method ?? 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(write?.body !== undefined ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(write?.body !== undefined ? { body: JSON.stringify(write.body) } : {}),
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    })
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError'
     return { kind: 'unreachable', reason: timedOut ? 'no answer within 10 s' : messageOf(error) }
@@ -42,11 +53,13 @@ export type SentryResponse<T> =
   | { kind: 'status'; status: number; headers: Headers }
   | { kind: 'unreachable'; reason: string }
 
-/** GETs a full Sentry URL with the token, within 10 s, keeping the headers. */
-export async function getWithHeaders<T>(url: string, token: string): Promise<SentryResponse<T>> {
-  const response = await send(url, token)
+/** Sends a full Sentry URL with the token, within 10 s, keeping the headers: a GET, or `write`.
+ *  A 204 answers with a null body. */
+export async function getWithHeaders<T>(url: string, token: string, write?: Write): Promise<SentryResponse<T>> {
+  const response = await send(url, token, write)
   if (!(response instanceof Response)) return response
   if (!response.ok) return { kind: 'status', status: response.status, headers: response.headers }
+  if (response.status === 204) return { kind: 'ok', body: null as T, headers: response.headers }
   const body = await jsonOf(response)
   return body === undefined
     ? { kind: 'unreachable', reason: UNEXPECTED }

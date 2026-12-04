@@ -2,7 +2,7 @@
 // Connection's status, its 429 wait and its Unreachable backoff, and when it last sent anything.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { tokenKey, type Connection, type ConnectionStatus } from './connections'
-import { getWithHeaders, type SentryResponse } from './sentry-api'
+import { getWithHeaders, type SentryResponse, type Write } from './sentry-api'
 
 /** Unreachable backoff: 1, 2, 4, 8 min, then 15 min (§6.5). */
 const BACKOFF_MS = [1, 2, 4, 8, 15].map((min) => min * 60_000)
@@ -34,13 +34,50 @@ export function createSentryClient(
     if (await setStatus(connection.id, status)) onStatusChanged()
   }
 
+  /** Whether background jobs for the Connection must wait: Rejected, a 429, or backoff (§6.5). */
+  function blocked(connection: Connection): boolean {
+    const now = Date.now()
+    const health = healthOf(connection.id)
+    return connection.status === 'Rejected' || now < health.waitUntil || now < health.backoffUntil
+  }
+
+  /** Sends `<org path>` to the Connection's region URL and records what the answer says about the
+   *  Connection (§4.2, §6.5). */
+  async function call<T>(
+    connection: Connection,
+    path: string,
+    query: [string, string][],
+    write?: Write
+  ): Promise<SentryResponse<T>> {
+    const token = await orca.secrets.get(tokenKey(connection.id))
+    if (!token) return { kind: 'unreachable', reason: 'no token' }
+    const search = new URLSearchParams(query).toString()
+    const url = `${connection.apiBaseUrl}/api/0/${path}${search ? `?${search}` : ''}`
+    const health = healthOf(connection.id)
+    health.lastSentAt = Date.now()
+    const result = await getWithHeaders<T>(url, token, write)
+
+    if (result.kind === 'ok') {
+      health.failures = 0
+      health.backoffUntil = 0
+      if (connection.status === 'Unreachable') await changeStatus(connection, 'OK')
+    } else if (result.kind === 'unreachable' || result.status >= 500) {
+      health.backoffUntil = Date.now() + BACKOFF_MS[Math.min(health.failures, BACKOFF_MS.length - 1)]!
+      health.failures += 1
+      if (connection.status === 'OK') await changeStatus(connection, 'Unreachable')
+    } else if (result.status === 429) {
+      const reset = Number(result.headers.get('X-Sentry-Rate-Limit-Reset'))
+      // A 429 starts or extends the wait, never shortens it (§6.5).
+      const until = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + DEFAULT_RATE_LIMIT_MS
+      health.waitUntil = Math.max(health.waitUntil, until)
+    } else if (result.status === 401 || (result.status === 403 && path === `organizations/${connection.orgSlug}/`)) {
+      await changeStatus(connection, 'Rejected')
+    }
+    return result
+  }
+
   return {
-    /** Whether background jobs for the Connection must wait: Rejected, a 429, or backoff (§6.5). */
-    blocked(connection: Connection): boolean {
-      const now = Date.now()
-      const health = healthOf(connection.id)
-      return connection.status === 'Rejected' || now < health.waitUntil || now < health.backoffUntil
-    },
+    blocked,
 
     /** When a 429 wait for the Connection ends (ms), for the wait time a panel shows (§6.5). */
     waitUntil: (connection: Connection) => healthOf(connection.id).waitUntil,
@@ -50,40 +87,21 @@ export function createSentryClient(
       byConnection.delete(id)
     },
 
-    /** GETs `<org path>` on the Connection's region URL. A background call waits while the
-     *  Connection is blocked; panel calls always go through (§6.5). */
+    /** GETs `<org path>`. A background call waits while the Connection is blocked; panel calls
+     *  always go through (§6.5). */
     async get<T>(
       connection: Connection,
       path: string,
       query: [string, string][],
       { background }: { background: boolean }
     ): Promise<CallResult<T>> {
-      if (background && this.blocked(connection)) return { kind: 'waiting' }
-      const token = await orca.secrets.get(tokenKey(connection.id))
-      if (!token) return { kind: 'unreachable', reason: 'no token' }
-      const search = new URLSearchParams(query).toString()
-      const url = `${connection.apiBaseUrl}/api/0/${path}${search ? `?${search}` : ''}`
-      const health = healthOf(connection.id)
-      health.lastSentAt = Date.now()
-      const result = await getWithHeaders<T>(url, token)
+      if (background && blocked(connection)) return { kind: 'waiting' }
+      return call<T>(connection, path, query)
+    },
 
-      if (result.kind === 'ok') {
-        health.failures = 0
-        health.backoffUntil = 0
-        if (connection.status === 'Unreachable') await changeStatus(connection, 'OK')
-      } else if (result.kind === 'unreachable' || result.status >= 500) {
-        health.backoffUntil = Date.now() + BACKOFF_MS[Math.min(health.failures, BACKOFF_MS.length - 1)]!
-        health.failures += 1
-        if (connection.status === 'OK') await changeStatus(connection, 'Unreachable')
-      } else if (result.status === 429) {
-        const reset = Number(result.headers.get('X-Sentry-Rate-Limit-Reset'))
-        // A 429 starts or extends the wait, never shortens it (§6.5).
-        const until = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + DEFAULT_RATE_LIMIT_MS
-        health.waitUntil = Math.max(health.waitUntil, until)
-      } else if (result.status === 401 || (result.status === 403 && path === `organizations/${connection.orgSlug}/`)) {
-        await changeStatus(connection, 'Rejected')
-      }
-      return result
+    /** A PUT, POST or DELETE from the panel (§7.4); writes never wait. */
+    write<T>(connection: Connection, path: string, write: Write): Promise<SentryResponse<T>> {
+      return call<T>(connection, path, [], write)
     },
 
     /** The token check (§6.2): `GET /organizations/{org}/` for each Connection that sent nothing in

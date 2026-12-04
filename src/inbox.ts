@@ -270,20 +270,27 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       }
     },
 
-    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). */
-    async skip(issueId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-      const issue = cache?.inbox.issues.find((i) => String(i.id) === issueId)
-      if (!cache || !issue) return { ok: false, message: 'This Sentry issue is no longer in the Inbox' }
-      await skips.add({
-        connectionId: cache.connectionId,
-        issueId,
-        projectId: String(issue.project.id),
-        skippedAt: Date.now(),
-        substatus: issue.substatus ?? ''
-      })
+    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). `known` gives its project and
+     *  substatus when the Inbox cache doesn't have it. */
+    async skip(issueId: string, known?: { projectId: string; substatus: string }): Promise<{ ok: true } | { ok: false; message: string }> {
+      const listed = cache?.inbox.issues.find((i) => String(i.id) === issueId)
+      const about = listed ? { projectId: String(listed.project.id), substatus: listed.substatus ?? '' } : known
+      if (!cache || !about) return { ok: false, message: 'This Sentry issue is no longer in the Inbox' }
+      await skips.add({ connectionId: cache.connectionId, issueId, skippedAt: Date.now(), ...about })
       await onChanged()
       return { ok: true }
     },
+
+    /** A Sentry issue left these lists by an own write; the next poll confirms it (§6.3). */
+    async forget(issueId: string, lists: ('inbox' | 'mine')[]): Promise<void> {
+      if (!cache) return
+      const keep = (issue: SentryIssue) => String(issue.id) !== issueId
+      for (const list of lists) cache[list].issues = cache[list].issues.filter(keep)
+      await onChanged()
+    },
+
+    /** Tells the status bar and the panel that what the Inbox shows changed, e.g. a Skip ended. */
+    changed: () => onChanged(),
 
     /** "bring back": ends the Skips hidden from the shown repo's Inbox (§7.3). */
     async bringBack(): Promise<{ ok: true }> {

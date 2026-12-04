@@ -2,11 +2,11 @@
 // worktree the last focused worktree (or folder workspace) inside it.
 import type { OrcaWorkerApi } from 'orca/worker'
 
-type Workspace = { id: string; name: string; projectId?: string | null; hostId: string | null }
+type Workspace = { id: string; name: string; projectId?: string | null; hostId: string | null; path: string }
 
 type Shown = {
   repo: { projectId: string; name: string } | null
-  worktree: { id: string; name: string; hostId: string } | null
+  worktree: { id: string; name: string; hostId: string; path: string } | null
 }
 
 /** Tracks focus; `onShownRepoChanged` runs (and is awaited) when the shown repo becomes another repo. */
@@ -44,7 +44,7 @@ export function createFocus(
     if (!workspace || !projectId || !(await isMapped(projectId))) return false
     const changed = shown.repo?.projectId !== projectId
     if (changed) shown.repo = { projectId, name: await repoName(projectId) }
-    shown.worktree = { id: workspace.id, name: workspace.name, hostId: workspace.hostId ?? 'local' }
+    shown.worktree = { id: workspace.id, name: workspace.name, hostId: workspace.hostId ?? 'local', path: workspace.path }
     return changed
   }
 
@@ -59,6 +59,8 @@ export function createFocus(
   orca.events.on('workspace.removed', ({ workspaceId }) => {
     // No fallback to the repo's root checkout (§6.1).
     if (shown.worktree?.id === workspaceId) shown.worktree = null
+    // A removed workspace can't be shown again by a later recheck.
+    if (focusedId === workspaceId) focusedId = undefined
   })
 
   return {
