@@ -14,7 +14,8 @@ export const NO_SHOWN_REPO: InboxView = {
   mine: null,
   linked: null,
   skipped: 0,
-  noAccess: false
+  noAccess: false,
+  banners: []
 }
 
 /** A stubbed worker. An answer that is a function is called with the input. */
@@ -25,6 +26,7 @@ export function stubWorker(answers: Record<string, unknown> = {}) {
     'panel.takeTarget': { target: null },
     'connections.list': { connections: [] },
     'repos.scan': { ok: true },
+    'panel.visible': { ok: true },
     'repos.list': { repos: [] },
     // No Repo mapping change unlinks anything unless a test says so (§5.3).
     'repos.unlinking': { count: 0, message: null },

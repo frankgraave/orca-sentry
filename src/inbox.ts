@@ -220,7 +220,7 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
     },
 
     /** What the Inbox screen shows (§7.3). */
-    async view(): Promise<Omit<InboxView, 'shownWorktree' | 'linked'>> {
+    async view(): Promise<Omit<InboxView, 'shownWorktree' | 'linked' | 'banners'>> {
       const shown = await shownMapping()
       if (!shown) {
         return { shownRepo: shownRepo(), connection: null, updatedAt: null, inbox: null, mine: null, skipped: 0, noAccess: false }

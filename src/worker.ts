@@ -12,6 +12,8 @@ import { createInbox } from './inbox'
 import { createIssues } from './issue'
 import { createLinked } from './linked'
 import { createLinks, type Mapping } from './links'
+import { createOnMerge } from './on-merge'
+import type { OnMergeSignal } from './on-merge-run'
 import { createRepoMapping, type Unlinking } from './repo-mapping'
 import './protocol'
 import { createSentryClient } from './sentry-client'
@@ -29,6 +31,8 @@ const TARGET_TTL_MS = 5 * 60 * 1000
 const POLL_MS = 60_000
 /** The Linked poll interval (§6.2). */
 const LINKED_POLL_MS = 2 * 60_000
+/** The merge check interval, with the reconcile and the `project.list` comparison (§9.6). */
+const MERGE_CHECK_MS = 10 * 60_000
 
 let stop: (() => Promise<void>) | undefined
 
@@ -54,6 +58,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   let tokenRejected = false
   /** Signal 2 (§6.7): Regression warnings, one per Sentry issue, newest `set_regression` first. */
   let regressions: { issueId: string; shortId: string }[] = []
+  /** Signal 3 (§6.7): an On-merge run not yet seen. */
+  let onMergeSignal: OnMergeSignal | null = null
   /** The base text (§6.7): the shown repo's Inbox count, `–` while there is no shown repo. */
   let count = '–'
   // The status bar click target (§6.7): kept until the panel takes it or it expires. `hinted` is
@@ -65,14 +71,28 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const base = count
     // `<SHORTID> regressed` for one Sentry issue, `N regressed` for several (§6.7 signal 2).
     const regressed = regressions.length === 1 ? `${regressions[0]!.shortId} regressed` : `${regressions.length} regressed`
-    const tooltip = [tokenRejected && TOKEN_REJECTED, regressions.length > 0 && regressed, BASE_TOOLTIP, pending?.hinted && PANEL_HINT]
-    // Icons `key` and `rotate` don't exist; `error` and `refresh` stand in until #59.
+    const tooltip = [
+      tokenRejected && TOKEN_REJECTED,
+      regressions.length > 0 && regressed,
+      onMergeSignal?.text,
+      BASE_TOOLTIP,
+      pending?.hinted && PANEL_HINT
+    ]
+    // Icons `key`, `rotate` and `git-merge` don't exist; `error`, `refresh` and `branch` stand in until #59.
     const signal = tokenRejected
       ? { text: `${TOKEN_REJECTED} · ${base}`, icon: 'error' as const, tone: 'danger' as const }
       : regressions.length > 0
         ? { text: `${regressed} · ${base}`, icon: 'refresh' as const, tone: 'danger' as const }
-        : { text: base, icon: 'bug' as const, tone: 'neutral' as const }
+        : onMergeSignal
+          ? { text: `${onMergeSignal.text} · ${base}`, icon: 'branch' as const, tone: onMergeSignal.tone }
+          : { text: base, icon: 'bug' as const, tone: 'neutral' as const }
     return orca.host.call('statusBar.update', { id: STATUS_BAR_ITEM, ...signal, tooltip: tooltip.filter(Boolean).join('\n') })
+  }
+
+  /** Reads signal 3 again and redraws the status bar (§6.7). */
+  const drawOnMerge = async () => {
+    onMergeSignal = await onMerge.signal()
+    await drawStatusBar()
   }
 
   const readTokenRejected = async () => {
@@ -95,6 +115,17 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   })
   const skips = createSkips(orca)
   const links = createLinks(orca)
+  const onMerge = createOnMerge({
+    orca,
+    client,
+    links,
+    loadConnections: connections.load,
+    loadRepos: () => repos.load(),
+    onChanged: async () => {
+      await drawOnMerge()
+      orca.panels.post('inbox.changed', {})
+    }
+  })
   /** Reads the Regression warnings again (§6.4); the status bar is drawn by the caller. */
   const readRegressions = async () => {
     regressions = await linked.warnings()
@@ -140,12 +171,16 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const poller = setInterval(() => {
     void inbox.poll()
     void connections.load().then((all) => client.checkTokens(all))
+    // Pending On-merge runs are retried once their Connection's wait or backoff is over (§9.7).
+    void onMerge.retry()
   }, POLL_MS)
   const linkedPoller = setInterval(() => void linked.poll(), LINKED_POLL_MS)
+  const mergeChecker = setInterval(() => void mergeCheck(), MERGE_CHECK_MS)
   let stopSocket: () => Promise<void> = async () => undefined
   stop = async () => {
     clearInterval(poller)
     clearInterval(linkedPoller)
+    clearInterval(mergeChecker)
     void clearPending()
     await stopSocket()
   }
@@ -153,7 +188,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const inboxView = async () => ({
     ...(await inbox.view()),
     shownWorktree: focus.shown.worktree && { id: focus.shown.worktree.id, name: focus.shown.worktree.name },
-    linked: focus.shown.repo ? await linked.view(focus.shown.worktree) : null
+    linked: focus.shown.repo ? await linked.view(focus.shown.worktree) : null,
+    banners: await onMerge.banners()
   })
   orca.panels.handle('inbox.get', inboxView)
   orca.panels.handle('inbox.refresh', async () => {
@@ -222,6 +258,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('inbox.skip', ({ issueId }) => inbox.skip(issueId))
   orca.panels.handle('inbox.bringBack', () => inbox.bringBack())
 
+  orca.panels.handle('onMerge.undo', ({ worktreeId }) => onMerge.undo(worktreeId))
+  orca.panels.handle('onMerge.dismiss', ({ worktreeId }) => onMerge.dismiss(worktreeId))
+  orca.panels.handle('panel.visible', async ({ visible }) => {
+    await onMerge.setPanelOpen(visible)
+    return { ok: true as const }
+  })
+
   orca.panels.handle('panel.takeTarget', async () => {
     const target = pending?.target ?? null
     await clearPending()
@@ -236,9 +279,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     repos: (await repos.list()).map((row) => {
       // A project the polls skip after a 403 gets a line until a retry succeeds (§5.3, §6.5).
       const skipped = (row.projects ?? []).filter((p) => row.connection && inbox.isSkipped(row.connection.id, p.id))
-      return skipped.length === 0
-        ? row
-        : { ...row, lines: [...skipped.map((p) => `No access to project ${p.slug}: the Inbox skips it`), ...row.lines] }
+      const noAccess = skipped.map((p) => `No access to project ${p.slug}: the Inbox skips it`)
+      // A mapped repo's merge check says why it can't run, or that fetches keep failing (§5.3).
+      const merges = row.connection ? onMerge.repoLines(row.projectId) : []
+      return noAccess.length + merges.length === 0 ? row : { ...row, lines: [...noAccess, ...merges, ...row.lines] }
     })
   }))
   orca.panels.handle('repos.projects', ({ connectionId }) => repos.projects(connectionId))
@@ -278,6 +322,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       repos.map(projectId, connectionId, projectIds)
     )
   )
+  orca.panels.handle('repos.setOnMerge', async ({ projectId, action }) => {
+    const result = await repos.setOnMerge(projectId, action)
+    if (result.ok) orca.panels.post('repos.changed', {})
+    return result
+  })
   orca.panels.handle('repos.detectAgain', afterRepoChange(({ projectId }: RepoInput) => repos.detectAgain(projectId)))
   orca.panels.handle('repos.markNotUsingSentry', afterRepoChange(({ projectId }: RepoInput) => repos.markNotUsingSentry(projectId)))
   orca.panels.handle(
@@ -295,7 +344,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('connections.removal', async ({ id }) => ({
     ...connections.removal(id),
     repoMappings: await repos.countFor(id),
-    linkedIssues: await links.countFor(id)
+    linkedIssues: await links.countFor(id),
+    unfinishedOnMergeRuns: await onMerge.unfinishedFor(id)
   }))
 
   /** Runs a Connection change; when it went through, redraws the status bar and tells the panel. */
@@ -332,9 +382,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       afterConnectionChange(async ({ id, token }: { id: string; token: string }) => {
         const result = await connections.replaceToken(id, token)
         if (result.ok) {
-          // A new token starts clean: no waits, and skipped projects are retried (§4.3, §6.5).
+          // A new token starts clean: no waits, and skipped projects and On-merge runs are retried (§4.3, §6.5, §9.7).
           client.reset(id)
           void inbox.retrySkipped()
+          void onMerge.retry()
         }
         return result
       })
@@ -350,10 +401,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       // The Connection goes first, so a scan running meanwhile can't map a repo to it again (§4.4).
       const result = await connections.remove(id)
       const mappedRepos = Object.entries(await repos.load()).filter(([, r]) => r.mapping?.connectionId === id)
+      // Its unfinished On-merge runs go; its done ones stay, with a Dismiss-only banner (§4.4).
+      await onMerge.dropConnection(id)
       await repos.removeConnection(id)
       // Its repos' Linked issues and Worktree metadata go with their Repo mappings (§4.4).
       for (const [projectId] of mappedRepos) await links.pruneRepo(projectId, null)
       await linksChanged()
+      await drawOnMerge()
       // The shown repo may have lost its Repo mapping with it (§6.1).
       await focus.recheck()
       // Repos a removed suggestion leaves Not mapped get scanned again (§5.1).
@@ -361,6 +415,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return result
     })
   )
+
+  /** The `workspace.removed` path (§8.1): an immediate merge check when the worktree has Linked
+   *  issues, then its links and Worktree metadata go, after any pending On-merge run (§9.8). */
+  async function worktreeRemoved(worktreeId: string): Promise<void> {
+    const record = await links.read(worktreeId)
+    if (!record || record.removed) return
+    if (record.links.length > 0) await onMerge.check(worktreeId)
+    await links.removeWorktree(worktreeId)
+  }
 
   /** The reconcile (§8.1): stored worktree ids gone from `workspace.list` take the
    *  `workspace.removed` path. Nothing is deleted when the list fails, is empty or is cut short. */
@@ -372,13 +435,30 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return
     }
     if (listed.workspaces.length === 0 || listed.truncated) return
-    await links.reconcile(new Set(listed.workspaces.map((w) => w.id)))
+    for (const id of await links.gone(new Set(listed.workspaces.map((w) => w.id)))) await worktreeRemoved(id)
   }
   orca.events.on('workspace.removed', async ({ workspaceId, workspaceListId }) => {
     // Records use the id `workspace.list` gives the worktree (§8.1).
-    await links.removeWorktree(workspaceListId ?? workspaceId)
+    await worktreeRemoved(workspaceListId ?? workspaceId)
     await linksChanged()
   })
+
+  /** Every 10 min (§9.6): the reconcile and the `project.list` comparison, then the merge check. */
+  let checking: Promise<void> | null = null
+  function mergeCheck(): Promise<void> {
+    checking ??= (async () => {
+      try {
+        const presentRepos = await repos.forgetRemovedRepos()
+        if (presentRepos) await links.forgetRepos(presentRepos)
+        await reconcile()
+        await onMerge.check()
+        await linksChanged()
+      } finally {
+        checking = null
+      }
+    })()
+    return checking
+  }
 
   orca.commands.register(STATUS_BAR_COMMAND, async () => {
     await clearPending()
@@ -400,11 +480,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   })
 
   await readTokenRejected()
-  await drawStatusBar()
+  await drawOnMerge()
   const presentRepos = await repos.forgetRemovedRepos()
   if (presentRepos) await links.forgetRepos(presentRepos)
   await reconcile()
   void scanRepos()
+  // Runs a restart left pending go on, and a merge made while Orca was closed is found now.
+  void onMerge.retry().then(() => mergeCheck())
   // The first poll runs at start (§6.2); it has work once a mapped repo has focus.
   void inbox.poll()
   void linked.poll()

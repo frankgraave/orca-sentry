@@ -38,6 +38,22 @@ declare module 'orca' {
       | { kind: 'confirm'; candidate: RepoCandidate; message: string }
     /** The lines under the row (§5.3). */
     lines: string[]
+    /** A mapped repo's On-merge action (§9.1). */
+    onMerge?: OnMergeAction
+  }
+  /** What happens to a repo's Linked issues once a worktree's merge is found (§9.1). */
+  type OnMergeAction = 'next-release' | 'resolve' | 'off'
+  /** One On-merge banner (§7.3, §9.5), with the buttons it offers by state. */
+  type OnMergeBanner = {
+    worktreeId: string
+    /** The Orca repo, for Change. */
+    repoId: string
+    title: string
+    state: 'pending' | 'undo pending' | 'done' | 'undone'
+    lines: string[]
+    undo: boolean
+    change: boolean
+    dismiss: boolean
   }
   /** One Connection a repo could be mapped under, with the projects that matched. */
   type RepoCandidate = { connection: { id: string; name: string }; projects: SentryProjectView[] }
@@ -73,6 +89,8 @@ declare module 'orca' {
     skipped: number
     /** Every mapped project answered 403 (§6.5). */
     noAccess: boolean
+    /** Every undismissed On-merge run, whatever the shown repo, newest first (§7.3). */
+    banners: OnMergeBanner[]
   }
 
   /** One stack frame on the Trace tab (§7.4), in the order shown: crash first. */
@@ -243,6 +261,14 @@ declare module 'orca' {
       input: { issueId: string; file: string; line: number | null }
       output: { ok: true; lines: SourceLine[] } | Refused
     }
+    /** Sets a mapped repo's On-merge action (§9.1). */
+    'repos.setOnMerge': { input: { projectId: string; action: OnMergeAction }; output: { ok: true } | Refused }
+    /** Undo on an On-merge banner (§9.5): cancels a pending run, sets back what it resolved. */
+    'onMerge.undo': { input: { worktreeId: string }; output: { ok: true } | Refused }
+    /** Dismiss on an On-merge banner (§9.5). */
+    'onMerge.dismiss': { input: { worktreeId: string }; output: { ok: true } | Refused }
+    /** Whether the person can see the panel: opening it marks every On-merge run seen (§6.7). */
+    'panel.visible': { input: { visible: boolean }; output: { ok: true } }
     /** The pending target a status bar click left (§6.7), cleared by taking it. */
     'panel.takeTarget': { output: { target: PanelScreen | null } }
   }

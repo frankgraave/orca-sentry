@@ -15,6 +15,16 @@ const screen = atom<'inbox' | 'settings'>('inbox')
 let visible: ReadonlyAtom<boolean>
 /** Whether a status bar target may be waiting for this panel (§6.7): on mount, and on each nudge. */
 let targetWanted = false
+/** What the worker last heard about the panel showing: it marks On-merge runs seen (§6.7). */
+let toldVisible: boolean | null = null
+
+/** Tells the worker when the person starts or stops seeing the panel. */
+function tellVisible(): void {
+  const now = read(visible)
+  if (now === toldVisible) return
+  toldVisible = now
+  void plugin.request('panel.visible', { visible: now })
+}
 
 /** Takes the screen a status bar click asked for, once the person can see the panel (§6.7). A
  *  hidden panel leaves it, so the worker can still hint when the panel could not be shown. */
@@ -37,6 +47,7 @@ function takeTargetIfVisible(): void {
 export function setup(ctx: PanelContext): void {
   visible = ctx.visible
   targetWanted = true
+  toldVisible = null
   loadInbox()
   loadConnections()
   loadRepos()
@@ -53,13 +64,16 @@ export function setup(ctx: PanelContext): void {
       // The Inbox shows the shown repo's Connection status.
       loadInbox()
     }),
-    plugin.on('inbox.changed', loadInbox)
+    plugin.on('inbox.changed', loadInbox),
+    // A closed panel can't see new On-merge results (§6.7).
+    { dispose: () => void plugin.request('panel.visible', { visible: false }) }
   )
 }
 
 export default function Panel() {
   // Reading `visible` here re-renders the panel when it shows, which is when it takes the target.
   if (read(visible)) queueMicrotask(takeTargetIfVisible)
+  queueMicrotask(tellVisible)
   return read(screen) === 'settings' ? (
     <Stack gap="md">
       {/* §7.2: Back or the title on the left; Settings shows Back. No icon: Orca has no back arrow. */}

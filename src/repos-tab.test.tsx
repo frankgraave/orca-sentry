@@ -196,3 +196,24 @@ test("Detect again's single match that would unlink shows its confirmation; Use 
   assert.deepEqual(sent.filter(({ name }) => name === 'repos.dismissDetected').map(({ input }) => input), [{ projectId: 'p1' }])
   await view.unmount()
 })
+
+test("a mapped repo's row has the On-merge dropdown; changing it sends the action (§9.1)", async () => {
+  const { host, sent } = stubWorker(
+    [
+      row({ status: 'Mapped (manual)', connection: ORCASEN, projects: [NODE], onMerge: 'next-release' }),
+      row({ projectId: 'p2', name: 'other' })
+    ],
+    { 'repos.setOnMerge': { ok: true } }
+  )
+  const view = await mount(panel, { host })
+  const dropdowns = view.findAll({ type: 'Select', label: 'On merge' })
+  assert.equal(dropdowns.length, 1)
+  assert.equal(dropdowns[0]!.props.value, 'next-release')
+  assert.deepEqual(
+    (dropdowns[0]!.props.options as { label: string }[]).map((o) => o.label),
+    ['Resolve in next release', 'Resolve', 'Off']
+  )
+  await view.select({ type: 'Select', label: 'On merge' }, 'off')
+  assert.deepEqual(sent.filter(({ name }) => name === 'repos.setOnMerge'), [{ name: 'repos.setOnMerge', input: { projectId: 'p1', action: 'off' } }])
+  await view.unmount()
+})

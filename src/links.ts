@@ -1,6 +1,7 @@
 // Linked issues and Worktree metadata (spec §2.1, §8.1): stored per worktree under one key, as
 // `worktree:<id>`, with every write a load-change-save under one queue.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { owes, showsBanner, type OnMergeRun } from './on-merge-run'
 
 const PREFIX = 'worktree:'
 
@@ -24,7 +25,20 @@ export type WorktreeMetadata = {
   baseAtLink?: string | null
 }
 
-export type WorktreeRecord = { links: Link[]; metadata?: WorktreeMetadata }
+/** A worktree's record. Its On-merge run outlives its links (§9.8): `removed` once the worktree is
+ *  gone, and `dropLater` when its links and Worktree metadata go once the run is done (§5.3, §5.4). */
+export type WorktreeRecord = { links: Link[]; metadata?: WorktreeMetadata; run?: OnMergeRun; removed?: true; dropLater?: true }
+
+/** What is left of a record once its links and Worktree metadata are to go (§8.1, §9.8): a run
+ *  that still owes Sentry writes keeps everything until it is done; a done run is kept while the
+ *  worktree exists, and after that only while its banner shows. */
+function dropped(record: WorktreeRecord, worktreeGone: boolean): WorktreeRecord | undefined {
+  const { run } = record
+  if (!run) return undefined
+  if (owes(run)) return { ...record, ...(worktreeGone ? { removed: true as const } : { dropLater: true as const }) }
+  if (worktreeGone || record.removed) return showsBanner(run) ? { links: [], run, removed: true } : undefined
+  return { links: [], run }
+}
 
 /** The part of a Repo mapping that decides which links it keeps. */
 export type Mapping = { connectionId: string; projectIds: string[] }
@@ -77,7 +91,7 @@ export function createLinks(orca: OrcaWorkerApi) {
         await write(worktreeId, (record) => {
           const links = record?.links ?? []
           if (links.some((l) => sameIssue(l, link))) return { record, result: undefined }
-          return { record: { links: [...links, link], metadata: record?.metadata ?? fresh }, result: undefined }
+          return { record: { ...record, links: [...links, link], metadata: record?.metadata ?? fresh }, result: undefined }
         })
       })()
     },
@@ -137,21 +151,60 @@ export function createLinks(orca: OrcaWorkerApi) {
       }
     },
 
-    /** Deletes a worktree's Linked issues and Worktree metadata (§8.1 `workspace.removed`). */
+    /** Changes one worktree's record as a whole; undefined deletes it. */
+    update(worktreeId: string, change: (record: WorktreeRecord | undefined) => WorktreeRecord | undefined): Promise<void> {
+      return write(worktreeId, (record) => ({ record: change(record), result: undefined }))
+    },
+
+    /** Saves a worktree's On-merge run (§9.7), keeping the rest of its record. */
+    setRun(worktreeId: string, run: OnMergeRun): Promise<void> {
+      return write(worktreeId, (record) => ({ record: { ...(record ?? { links: [] }), run }, result: undefined }))
+    },
+
+    /** The worktree is gone (§8.1 `workspace.removed`): its Linked issues and Worktree metadata
+     *  are deleted, after any On-merge run still owing Sentry writes is done (§9.8). */
     removeWorktree(worktreeId: string): Promise<void> {
-      return write(worktreeId, () => ({ record: undefined, result: undefined }))
+      return write(worktreeId, (record) => ({ record: record && dropped(record, true), result: undefined }))
     },
 
-    /** The reconcile (§8.1): deletes the records of worktrees `workspace.list` no longer has. */
-    async reconcile(present: Set<string>): Promise<void> {
-      for (const id of (await all()).keys()) if (!present.has(id)) await this.removeWorktree(id)
+    /** A run stopped owing Sentry writes: what was waiting for it goes now (§9.8). */
+    settle(worktreeId: string): Promise<void> {
+      return write(worktreeId, (record) => {
+        if (!record?.run || owes(record.run)) return { record, result: undefined }
+        if (record.removed) return { record: dropped(record, true), result: undefined }
+        return { record: record.dropLater ? dropped(record, false) : record, result: undefined }
+      })
     },
 
-    /** Deletes the records of worktrees whose repo is gone from `project.list` (§5.4). */
+    /** Its On-merge run's Connection was removed (§4.4): a run still owing Sentry writes is
+     *  deleted, with whatever was waiting for it; a done one stays, marked. */
+    connectionRemoved(worktreeId: string): Promise<void> {
+      return write(worktreeId, (record) => {
+        if (!record?.run) return { record, result: undefined }
+        if (!owes(record.run)) return { record: { ...record, run: { ...record.run, connectionRemoved: true } }, result: undefined }
+        const { run: _gone, removed, dropLater, ...rest } = record
+        return { record: removed || dropLater ? undefined : rest, result: undefined }
+      })
+    },
+
+    /** The worktree ids with a record whose worktree `workspace.list` no longer has, for the
+     *  reconcile (§8.1); those already handled as removed aren't listed again. */
+    async gone(present: Set<string>): Promise<string[]> {
+      return [...(await all())].filter(([id, record]) => !present.has(id) && !record.removed).map(([id]) => id)
+    },
+
+    /** Deletes the records of worktrees whose repo is gone from `project.list` (§5.4); their
+     *  pending On-merge runs finish first. */
     async forgetRepos(present: Set<string>): Promise<void> {
       for (const [id, record] of await all()) {
-        if (record.metadata && !present.has(record.metadata.repoId)) await this.removeWorktree(id)
+        if (record.metadata && !present.has(record.metadata.repoId)) await this.dropRecord(id)
       }
+    },
+
+    /** Deletes a worktree's Linked issues and Worktree metadata while the worktree stays; its
+     *  On-merge run stays (§9.8), and a pending one finishes first (§5.3). */
+    dropRecord(worktreeId: string): Promise<void> {
+      return write(worktreeId, (record) => ({ record: record && dropped(record, false), result: undefined }))
     },
 
     /** The repo's Linked issues a Repo mapping would leave out (§5.3); with no mapping, all of them. */
@@ -170,7 +223,7 @@ export function createLinks(orca: OrcaWorkerApi) {
       for (const [id, stored] of await all()) {
         if (stored.metadata?.repoId !== repoId) continue
         if (!mapping) {
-          await this.removeWorktree(id)
+          await this.dropRecord(id)
           continue
         }
         await write(id, (record) => ({
