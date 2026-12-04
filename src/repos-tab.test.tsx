@@ -11,7 +11,7 @@ const NODE = { id: '1', slug: 'node' }
 function stubWorker(rows: RepoRow[], requests: Record<string, unknown> = {}) {
   const sent: { name: string; input: unknown }[] = []
   const answers: Record<string, unknown> = {
-    'inbox.get': { shownRepo: null },
+    'inbox.get': { shownRepo: null, shownWorktree: null },
     'panel.takeTarget': { target: { screen: 'settings', tab: 'repos' } },
     'connections.list': { connections: [{ ...ORCASEN, org: 'orcasen', status: 'OK' }] },
     'repos.scan': { ok: true },

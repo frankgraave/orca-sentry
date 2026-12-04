@@ -83,7 +83,12 @@ declare module 'orca' {
     'connections.remove': { input: { id: string }; output: { ok: true } }
     /** What the Inbox screen shows. There is no shown repo until a mapped repo has had focus
      *  (§6.1); focus tracking isn't built yet, so it is always null for now. */
-    'inbox.get': { output: { shownRepo: null } }
+    'inbox.get': {
+      output: {
+        shownRepo: { projectId: string; name: string } | null
+        shownWorktree: { id: string; name: string } | null
+      }
+    }
     /** The pending target a status bar click left (§6.7), cleared by taking it. */
     'panel.takeTarget': { output: { target: PanelScreen | null } }
   }

@@ -6,7 +6,7 @@ test('takes the status bar target when it opens and when the worker says one is 
   let taken = 0
   const host = mockHost({
     requests: {
-      'inbox.get': () => ({ shownRepo: null }),
+      'inbox.get': () => ({ shownRepo: null, shownWorktree: null }),
       'connections.list': () => ({ connections: [] }),
       'repos.list': () => ({ repos: [] }),
       'repos.scan': () => ({ ok: true }),
@@ -30,7 +30,7 @@ test('a hidden panel leaves the status bar target until the person can see it', 
   let taken = 0
   const host = mockHost({
     requests: {
-      'inbox.get': () => ({ shownRepo: null }),
+      'inbox.get': () => ({ shownRepo: null, shownWorktree: null }),
       'connections.list': () => ({ connections: [] }),
       'repos.list': () => ({ repos: [] }),
       'repos.scan': () => ({ ok: true }),
@@ -57,7 +57,7 @@ test('a hidden panel leaves the status bar target until the person can see it', 
 test('with no shown repo, the Inbox asks to open a worktree in a repo that uses Sentry', async () => {
   const host = mockHost({
     requests: {
-      'inbox.get': () => ({ shownRepo: null }),
+      'inbox.get': () => ({ shownRepo: null, shownWorktree: null }),
       'connections.list': () => ({ connections: [] }),
       'repos.list': () => ({ repos: [] }),
       'repos.scan': () => ({ ok: true }),

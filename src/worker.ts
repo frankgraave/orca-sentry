@@ -4,6 +4,7 @@
 import type { PanelScreen, Refused } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createConnections } from './connections'
+import { createFocus } from './focus'
 import { createRepoMapping } from './repo-mapping'
 import './protocol'
 import { showPanel } from './show-panel'
@@ -59,7 +60,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }
   stop = () => void clearPending()
 
-  orca.panels.handle('inbox.get', () => ({ shownRepo: null }))
+  const focus = createFocus(orca, async (projectId) => (await repos.mappingOf(projectId)) !== undefined, () => {})
+  orca.panels.handle('inbox.get', () => ({
+    shownRepo: focus.shown.repo,
+    shownWorktree: focus.shown.worktree && { id: focus.shown.worktree.id, name: focus.shown.worktree.name }
+  }))
 
   orca.panels.handle('panel.takeTarget', async () => {
     const target = pending?.target ?? null

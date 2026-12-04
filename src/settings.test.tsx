@@ -15,7 +15,7 @@ function stubWorker(options: { status?: Status; target?: unknown; requests?: Rec
       return typeof answer === 'function' ? (answer as (i: unknown) => unknown)(input) : answer
     }
   const answers: Record<string, unknown> = {
-    'inbox.get': { shownRepo: null },
+    'inbox.get': { shownRepo: null, shownWorktree: null },
     'repos.list': { repos: [] },
     'repos.scan': { ok: true },
     'panel.takeTarget': { target: options.target ?? { screen: 'settings', tab: 'connections' } },
