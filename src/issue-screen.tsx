@@ -214,6 +214,22 @@ function openFile(issueId: string, file: string, { quiet = false } = {}): void {
   })
 }
 
+/** The file button's label, `file:line`, at most FILE_LABEL_MAX characters so it fits the panel: a
+ *  longer path keeps its first folder and as many of its last parts as fit (`packages/…/pay.ts:41`). */
+const FILE_LABEL_MAX = 50
+function fileLabel(file: string, line?: number | null): string {
+  const suffix = line ? `:${line}` : ''
+  if (file.length + suffix.length <= FILE_LABEL_MAX) return file + suffix
+  const parts = file.split('/')
+  let tail = parts.at(-1)!
+  for (let at = parts.length - 2; at > 0; at--) {
+    const longer = `${parts[at]}/${tail}`
+    if (`${parts[0]}/…/${longer}${suffix}`.length > FILE_LABEL_MAX) break
+    tail = longer
+  }
+  return parts.length > 1 ? `${parts[0]}/…/${tail}${suffix}` : tail + suffix
+}
+
 /** Why the crash file can't open: no source at all, or the source view already found it missing. */
 function fileUnavailable(issue: IssueView): string | null {
   const shownSource = read(source)
@@ -295,12 +311,10 @@ function IssueBody({ issue }: { issue: IssueView }) {
           {issue.linkedHere ? <Badge tone="success">Linked here</Badge> : null}
         </Row>
         <Heading level={1}>{issue.title}</Heading>
+        {/* The file button alone, at its own width: a muted "in" beside a long path was squeezed to
+            "i/n". editor.open has no line, so the file opens at the top; the label keeps file:line (§7.4). */}
         {issue.location ? (
-          <Row gap="xs" align="center">
-            <Text size="sm" muted>
-              in
-            </Text>
-            {/* editor.open has no line: the file opens at the top; the label keeps file:line (§7.4). */}
+          <Row>
             <Button
               size="xs"
               variant="ghost"
@@ -309,7 +323,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
               tooltip={unavailable ?? `Open ${issue.location.file}`}
               onPress={() => issue.location && openFile(issue.id, issue.location.file)}
             >
-              {`${issue.location.file}${issue.location.line ? `:${issue.location.line}` : ''}`}
+              {fileLabel(issue.location.file, issue.location.line)}
             </Button>
           </Row>
         ) : null}

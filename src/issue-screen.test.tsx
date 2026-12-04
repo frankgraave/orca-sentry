@@ -87,7 +87,7 @@ async function openFirst(answers: Record<string, unknown> = {}) {
 const requestsOf = (sent: { name: string; input: unknown }[], name: string) =>
   sent.filter((s) => s.name === name).map((s) => s.input)
 
-test('a row opens the Issue screen: x of y, pills, title, file button, stat tiles and the Regression Callout (§7.4)', async () => {
+test('a row opens the Issue screen: x of y, pills, title, the file button alone, stat tiles and the Regression Callout (§7.4)', async () => {
   const { view, sent } = await openFirst()
   assert.deepEqual(requestsOf(sent, 'issue.get'), [{ issueId: '1' }])
 
@@ -96,7 +96,9 @@ test('a row opens the Issue screen: x of y, pills, title, file button, stat tile
   assert.equal(view.find({ type: 'Badge', text: 'high priority' })?.props.tone, 'warning')
   assert.ok(view.find({ type: 'Badge', text: 'NODE-1' }))
   assert.equal(view.find({ role: 'heading', text: 'Error 1' })?.props.level, 1)
-  assert.ok(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' }))
+  assert.equal(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' })?.props.icon, 'file')
+  // No muted "in" beside the file button: a long path squeezed it to "i/n".
+  assert.equal(view.find({ type: 'Text', text: 'in' }), null)
   for (const [label, value] of [['Events', '4'], ['Users', '2'], ['Release', 'verify@0.1.1']]) {
     assert.ok(view.find({ text: label }), label)
     assert.ok(view.find({ text: value }), value)
@@ -186,6 +188,14 @@ test('with no shown worktree or a remote one, the source view and file button sa
   }))
   assert.ok(view.find({ text: "Source isn't available for remote-host worktrees in v1" }))
   assert.equal(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' })?.disabled, true)
+  await view.unmount()
+})
+
+test('a long path is shortened in the middle on the file button; its tooltip has the whole path', async () => {
+  const file = 'packages/checkout/src/providers/payments/stripe-connect-adapter.ts'
+  const { view } = await openFirst({ 'issue.get': { ok: true, issue: issueView('1', { location: { file, line: 1288 } }) } })
+  const button = view.find({ role: 'button', text: 'packages/…/payments/stripe-connect-adapter.ts:1288' })
+  assert.equal(button?.props.tooltip, `Open ${file}`)
   await view.unmount()
 })
 
