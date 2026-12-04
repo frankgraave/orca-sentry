@@ -82,7 +82,7 @@ test('a refused token shows the worker\'s message on the form', async () => {
 
   await view.type({ label: 'Token' }, 'sntryu_x')
   await view.press({ role: 'button', text: 'Continue' })
-  assert.ok(view.find({ text: 'Sentry rejected this token' }))
+  assert.equal(view.find({ type: 'Field', label: 'Token' })?.props?.error, 'Sentry rejected this token')
   await view.unmount()
 })
 

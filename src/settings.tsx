@@ -5,15 +5,16 @@ import {
   Badge,
   Button,
   Callout,
-  Card,
   EmptyState,
   Field,
   Grid,
+  Heading,
   Input,
   plugin,
   read,
   Row,
   Select,
+  Separator,
   set,
   Skeleton,
   Stack,
@@ -77,17 +78,19 @@ function Connections() {
   const list = read(connections)
   if (list === undefined) return <Skeleton lines={3} label="Loading the Connections" />
   return (
-    <Stack gap="md">
+    <Stack gap="lg">
       {list.length === 0 ? <EmptyState icon="plug" title="No Connections yet" /> : null}
       {list.map((connection) => (
-        <ConnectionCard key={connection.id} connection={connection} />
+        <ConnectionSection key={connection.id} connection={connection} />
       ))}
+      <Separator />
       <AddConnection />
     </Stack>
   )
 }
 
-function ConnectionCard({ connection }: { connection: ConnectionView }) {
+/** One Connection as a plain section, so its fields and buttons stand out on the panel. */
+function ConnectionSection({ connection }: { connection: ConnectionView }) {
   const edit = read(editing)
   const waiting = read(busy)
   const mine = edit?.id === connection.id ? edit : null
@@ -98,14 +101,15 @@ function ConnectionCard({ connection }: { connection: ConnectionView }) {
     set(editing, { id: connection.id, mode: 'remove', removal })
   }
   return (
-    <Card title={connection.name} description={connection.org}>
-      <Stack gap="sm">
-        <Row gap="sm" align="center">
-          <Badge tone={STATUS_TONE[connection.status]}>{connection.status}</Badge>
-          {connection.status === 'Rejected' ? (
-            <Text tone="danger">Token rejected – replace token</Text>
-          ) : null}
-        </Row>
+    <Stack gap="sm">
+      <Row justify="between" align="center">
+        <Heading level={2}>{connection.name}</Heading>
+        <Badge tone={STATUS_TONE[connection.status]}>{connection.status}</Badge>
+      </Row>
+      <Text muted size="sm">
+        {connection.org}
+      </Text>
+      {connection.status === 'Rejected' ? <Text tone="danger">Token rejected – replace token</Text> : null}
         {mine?.mode === 'remove' ? (
           <RemoveConfirmation connection={connection} removal={mine.removal} />
         ) : mine ? (
@@ -123,8 +127,7 @@ function ConnectionCard({ connection }: { connection: ConnectionView }) {
             </Button>
           </Grid>
         )}
-      </Stack>
-    </Card>
+    </Stack>
   )
 }
 
@@ -227,9 +230,9 @@ function AddConnection() {
 
   if (form.step === 'token') {
     return (
-      <Card title="Add a Connection" description="A sentry.io personal token">
-        <Stack gap="sm">
-          <Field label="Token" error={form.error}>
+      <Stack gap="sm">
+        <Heading level={2}>Add a Connection</Heading>
+          <Field label="Token" description="A sentry.io personal token" error={form.error}>
             <Input
               label="Token"
               labelHidden
@@ -243,16 +246,15 @@ function AddConnection() {
           <Button variant="solid" disabled={waiting || form.token.trim() === ''} onPress={() => void listOrgs()}>
             Continue
           </Button>
-        </Stack>
-      </Card>
+      </Stack>
     )
   }
 
   const pick = (slug: string) =>
     set(addForm, { ...form, org: slug, name: form.orgs.find((org) => org.slug === slug)?.name ?? form.name, error: undefined })
   return (
-    <Card title="Add a Connection">
-      <Stack gap="sm">
+    <Stack gap="sm">
+      <Heading level={2}>Add a Connection</Heading>
         <Select
           label="Organization"
           value={form.org}
@@ -277,7 +279,6 @@ function AddConnection() {
             Cancel
           </Button>
         </Grid>
-      </Stack>
-    </Card>
+    </Stack>
   )
 }
