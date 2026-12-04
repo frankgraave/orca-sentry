@@ -174,6 +174,15 @@ export function createConnections(orca: OrcaWorkerApi) {
       return { ok: true }
     },
 
+    /** Records a Connection's status after a call (§4.2); false when it didn't change. */
+    async setStatus(id: string, status: ConnectionStatus): Promise<boolean> {
+      const all = await load()
+      const connection = all.find((c) => c.id === id)
+      if (!connection || connection.status === status) return false
+      await save(all.map((c) => (c.id === id ? { ...c, status } : c)))
+      return true
+    },
+
     /** Renames the Connection; the name can't be empty. */
     async rename(id: string, name: string): Promise<{ ok: true } | Refusal> {
       const trimmed = name.trim()

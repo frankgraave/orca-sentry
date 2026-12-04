@@ -1,33 +1,20 @@
 // Thin panel tests for Settings → Connections (spec §7.6, §4) against a worker stubbed at
 // plugin.request: which buttons show in which state, and which request is sent.
-import { assert, mockHost, mount, test } from 'orca/testing'
+import { assert, mount, test } from 'orca/testing'
+import { stubWorker as stubPanelWorker } from '../test/panel-stub'
 import * as panel from './panel'
 
 type Status = 'OK' | 'Rejected' | 'Unreachable'
 
 /** A stubbed worker with one Connection, the target the panel takes, and every request it got. */
 function stubWorker(options: { status?: Status; target?: unknown; requests?: Record<string, unknown> } = {}) {
-  const sent: { name: string; input: unknown }[] = []
-  const record =
-    (name: string, answer: unknown) =>
-    (input: unknown) => {
-      sent.push({ name, input })
-      return typeof answer === 'function' ? (answer as (i: unknown) => unknown)(input) : answer
-    }
-  const answers: Record<string, unknown> = {
-    'inbox.get': { shownRepo: null, shownWorktree: null },
-    'repos.list': { repos: [] },
-    'repos.scan': { ok: true },
+  return stubPanelWorker({
     'panel.takeTarget': { target: options.target ?? { screen: 'settings', tab: 'connections' } },
     'connections.list': {
-      connections: options.status
-        ? [{ id: 'c1', name: 'OrcaSen', org: 'orcasen', status: options.status }]
-        : []
+      connections: options.status ? [{ id: 'c1', name: 'OrcaSen', org: 'orcasen', status: options.status }] : []
     },
     ...options.requests
-  }
-  const requests = Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, record(name, answer)]))
-  return { host: mockHost({ requests }), sent }
+  })
 }
 
 test('the status bar target opens Settings → Connections, where a Rejected Connection asks for a new token', async () => {

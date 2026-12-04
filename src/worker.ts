@@ -5,9 +5,12 @@ import type { PanelScreen, Refused } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createConnections } from './connections'
 import { createFocus } from './focus'
+import { createInbox } from './inbox'
 import { createRepoMapping } from './repo-mapping'
 import './protocol'
+import { createSentryClient } from './sentry-client'
 import { showPanel } from './show-panel'
+import { createSkips } from './skips'
 
 const STATUS_BAR_ITEM = 'sentry'
 const STATUS_BAR_COMMAND = 'sentry.openFromStatusBar'
@@ -16,6 +19,8 @@ const PANEL_HINT = 'Open the Sentry panel in the right sidebar'
 const TOKEN_REJECTED = 'Sentry: token rejected'
 /** How long a pending target waits for the panel (§6.7). */
 const TARGET_TTL_MS = 5 * 60 * 1000
+/** The Inbox and Mine poll interval (§6.2). */
+const POLL_MS = 60_000
 
 let stop: (() => void) | undefined
 
@@ -29,14 +34,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }
   /** Signal 1 (§6.7): a Connection is Rejected. */
   let tokenRejected = false
+  /** The base text (§6.7): the shown repo's Inbox count, `–` while there is no shown repo. */
+  let count = '–'
   // The status bar click target (§6.7): kept until the panel takes it or it expires. `hinted` is
   // set when the panel couldn't be shown, so the tooltip says where it is.
   let pending: { target: PanelScreen; timer: ReturnType<typeof setTimeout>; hinted: boolean } | null = null
 
   /** Draws the status bar item from the active signals, most urgent first (§6.7). */
   const drawStatusBar = () => {
-    // The base text, the shown repo's Inbox count, is `–` while there is no shown repo (§6.7).
-    const base = '–'
+    const base = count
     const tooltip = [tokenRejected && TOKEN_REJECTED, BASE_TOOLTIP, pending?.hinted && PANEL_HINT]
     return orca.host.call('statusBar.update', {
       id: STATUS_BAR_ITEM,
@@ -58,13 +64,59 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     clearTimeout(timer)
     if (hinted) await drawStatusBar()
   }
-  stop = () => void clearPending()
 
-  const focus = createFocus(orca, async (projectId) => (await repos.mappingOf(projectId)) !== undefined, () => {})
-  orca.panels.handle('inbox.get', () => ({
-    shownRepo: focus.shown.repo,
+  const client = createSentryClient(orca, connections.setStatus, async () => {
+    // A poll found a Connection Rejected, Unreachable or back to OK (§4.2).
+    await readTokenRejected()
+    await drawStatusBar()
+    orca.panels.post('connections.changed', {})
+  })
+  const inbox = createInbox({
+    client,
+    skips: createSkips(orca),
+    loadConnections: connections.load,
+    mappingOf: repos.mappingOf,
+    shownRepo: () => focus.shown.repo,
+    onChanged: async () => {
+      await countAgain()
+      orca.panels.post('inbox.changed', {})
+    }
+  })
+  const countAgain = async () => {
+    count = (await inbox.statusCount()) ?? '–'
+    await drawStatusBar()
+  }
+  const focus = createFocus(
+    orca,
+    async (projectId) => (await repos.mappingOf(projectId)) !== undefined,
+    // A new shown repo is polled at once (§6.2); its count shows `–` until a poll answers.
+    async () => {
+      await countAgain()
+      orca.panels.post('inbox.changed', {})
+      await inbox.poll()
+    }
+  )
+  const poller = setInterval(() => {
+    void inbox.poll()
+    void connections.load().then((all) => client.checkTokens(all))
+  }, POLL_MS)
+  stop = () => {
+    clearInterval(poller)
+    void clearPending()
+  }
+
+  const inboxView = async () => ({
+    ...(await inbox.view()),
     shownWorktree: focus.shown.worktree && { id: focus.shown.worktree.id, name: focus.shown.worktree.name }
-  }))
+  })
+  orca.panels.handle('inbox.get', inboxView)
+  orca.panels.handle('inbox.refresh', async () => {
+    await inbox.poll(true)
+    return inboxView()
+  })
+  orca.panels.handle('inbox.all', ({ cursor }) => inbox.all(cursor))
+  orca.panels.handle('inbox.skip', ({ issueId }) => inbox.skip(issueId))
+  orca.panels.handle('inbox.bringBack', () => inbox.bringBack())
 
   orca.panels.handle('panel.takeTarget', async () => {
     const target = pending?.target ?? null
@@ -76,14 +128,27 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     await scanRepos()
     return { ok: true as const }
   })
-  orca.panels.handle('repos.list', async () => ({ repos: await repos.list() }))
+  orca.panels.handle('repos.list', async () => ({
+    repos: (await repos.list()).map((row) => {
+      // A project the polls skip after a 403 gets a line until a retry succeeds (§5.3, §6.5).
+      const skipped = (row.projects ?? []).filter((p) => row.connection && inbox.isSkipped(row.connection.id, p.id))
+      return skipped.length === 0
+        ? row
+        : { ...row, lines: [...skipped.map((p) => `No access to project ${p.slug}: the Inbox skips it`), ...row.lines] }
+    })
+  }))
   orca.panels.handle('repos.projects', ({ connectionId }) => repos.projects(connectionId))
-  /** Runs a repo change; when it went through, the panel lists the repos again. */
+  /** Runs a repo change; when it went through, the panel lists the repos again and the Inbox is
+   *  polled, retrying skipped projects (§6.5). */
   const afterRepoChange =
     <I,>(change: (input: I) => Promise<{ ok: true } | Refused>) =>
     async (input: I) => {
       const result = await change(input)
-      if (result.ok) orca.panels.post('repos.changed', {})
+      if (result.ok) {
+        orca.panels.post('repos.changed', {})
+        inbox.retrySkipped()
+        void inbox.poll()
+      }
       return result
     }
   type RepoInput = { projectId: string }
@@ -146,7 +211,16 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle(
     'connections.replaceToken',
     thenScan(
-      afterConnectionChange(({ id, token }: { id: string; token: string }) => connections.replaceToken(id, token))
+      afterConnectionChange(async ({ id, token }: { id: string; token: string }) => {
+        const result = await connections.replaceToken(id, token)
+        if (result.ok) {
+          // A new token starts clean: no waits, and skipped projects are retried (§4.3, §6.5).
+          client.reset(id)
+          inbox.retrySkipped()
+          void inbox.poll()
+        }
+        return result
+      })
     )
   )
   orca.panels.handle(

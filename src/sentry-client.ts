@@ -1,0 +1,91 @@
+// Every org call after a Connection is added goes through here (spec §4.2, §6.5): it keeps each
+// Connection's status, its 429 wait and its Unreachable backoff, and when it last sent anything.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { tokenKey, type Connection, type ConnectionStatus } from './connections'
+import { getWithHeaders, type SentryResponse } from './sentry-api'
+
+/** Unreachable backoff: 1, 2, 4, 8 min, then 15 min (§6.5). */
+const BACKOFF_MS = [1, 2, 4, 8, 15].map((min) => min * 60_000)
+/** A Connection that sent nothing for this long gets a token check (§6.2). */
+const TOKEN_CHECK_MS = 10 * 60_000
+/** A 429 without `X-Sentry-Rate-Limit-Reset` waits 60 s (§6.5). */
+const DEFAULT_RATE_LIMIT_MS = 60_000
+
+/** A call's outcome; `waiting` when a background call was held back (Rejected, 429 or backoff). */
+export type CallResult<T> = SentryResponse<T> | { kind: 'waiting' }
+
+type Health = { waitUntil: number; backoffUntil: number; failures: number; lastSentAt: number }
+
+export function createSentryClient(
+  orca: OrcaWorkerApi,
+  setStatus: (id: string, status: ConnectionStatus) => Promise<boolean>,
+  onStatusChanged: () => void
+) {
+  const health = new Map<string, Health>()
+  // Silence counts from worker start, so a start doesn't check every token at once.
+  const startedAt = Date.now()
+  const healthOf = (id: string): Health => {
+    let found = health.get(id)
+    if (!found) health.set(id, (found = { waitUntil: 0, backoffUntil: 0, failures: 0, lastSentAt: startedAt }))
+    return found
+  }
+
+  async function record(connection: Connection, status: ConnectionStatus): Promise<void> {
+    if (await setStatus(connection.id, status)) onStatusChanged()
+  }
+
+  return {
+    /** Whether background jobs for the Connection must wait: Rejected, a 429, or backoff (§6.5). */
+    blocked(connection: Connection, now = Date.now()): boolean {
+      const h = healthOf(connection.id)
+      return connection.status === 'Rejected' || now < h.waitUntil || now < h.backoffUntil
+    },
+
+    /** Forgets a Connection's waits, e.g. after its token is replaced (§4.3). */
+    reset(id: string): void {
+      health.delete(id)
+    },
+
+    /** GETs `<org path>` on the Connection's region URL. A background call waits while the
+     *  Connection is blocked; panel calls always go through (§6.5). */
+    async get<T>(
+      connection: Connection,
+      path: string,
+      query: [string, string][],
+      { background }: { background: boolean }
+    ): Promise<CallResult<T>> {
+      if (background && this.blocked(connection)) return { kind: 'waiting' }
+      const token = await orca.secrets.get(tokenKey(connection.id))
+      if (!token) return { kind: 'unreachable', reason: 'no token' }
+      const search = new URLSearchParams(query).toString()
+      const url = `${connection.apiBaseUrl}/api/0/${path}${search ? `?${search}` : ''}`
+      const h = healthOf(connection.id)
+      h.lastSentAt = Date.now()
+      const result = await getWithHeaders<T>(url, token)
+
+      if (result.kind === 'ok') {
+        h.failures = 0
+        h.backoffUntil = 0
+        if (connection.status === 'Unreachable') await record(connection, 'OK')
+      } else if (result.kind === 'unreachable' || result.status >= 500) {
+        h.backoffUntil = Date.now() + BACKOFF_MS[Math.min(h.failures, BACKOFF_MS.length - 1)]!
+        h.failures += 1
+        if (connection.status === 'OK') await record(connection, 'Unreachable')
+      } else if (result.status === 429) {
+        const reset = Number(result.headers.get('X-Sentry-Rate-Limit-Reset'))
+        h.waitUntil = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + DEFAULT_RATE_LIMIT_MS
+      } else if (result.status === 401 || (result.status === 403 && path === `organizations/${connection.orgSlug}/`)) {
+        await record(connection, 'Rejected')
+      }
+      return result
+    },
+
+    /** The token check (§6.2): `GET /organizations/{org}/` for each Connection that sent nothing in
+     *  the last 10 min. Each runs on its own, so a slow Connection doesn't hold up the others. */
+    async checkTokens(connections: Connection[]): Promise<void> {
+      const now = Date.now()
+      const due = connections.filter((c) => now - healthOf(c.id).lastSentAt >= TOKEN_CHECK_MS)
+      await Promise.all(due.map((c) => this.get(c, `organizations/${c.orgSlug}/`, [], { background: true })))
+    }
+  }
+}

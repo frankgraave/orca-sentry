@@ -1,7 +1,8 @@
 // Thin panel tests for Settings → Repos (spec §5.3) against a worker stubbed at plugin.request:
 // which actions show per status, and which request is sent.
 import type { RepoRow } from 'orca'
-import { assert, mockHost, mount, test } from 'orca/testing'
+import { assert, mount, test } from 'orca/testing'
+import { stubWorker as stubPanelWorker } from '../test/panel-stub'
 import * as panel from './panel'
 
 const ORCASEN = { id: 'c1', name: 'OrcaSen' }
@@ -9,25 +10,12 @@ const NODE = { id: '1', slug: 'node' }
 
 /** A stubbed worker whose Repos tab lists `rows`, opened on Settings → Repos. */
 function stubWorker(rows: RepoRow[], requests: Record<string, unknown> = {}) {
-  const sent: { name: string; input: unknown }[] = []
-  const answers: Record<string, unknown> = {
-    'inbox.get': { shownRepo: null, shownWorktree: null },
+  return stubPanelWorker({
     'panel.takeTarget': { target: { screen: 'settings', tab: 'repos' } },
     'connections.list': { connections: [{ ...ORCASEN, org: 'orcasen', status: 'OK' }] },
-    'repos.scan': { ok: true },
     'repos.list': { repos: rows },
     ...requests
-  }
-  const stubs = Object.fromEntries(
-    Object.entries(answers).map(([name, answer]) => [
-      name,
-      (input: unknown) => {
-        sent.push({ name, input })
-        return answer
-      }
-    ])
-  )
-  return { host: mockHost({ requests: stubs }), sent }
+  })
 }
 
 const row = (fields: Partial<RepoRow>): RepoRow => ({

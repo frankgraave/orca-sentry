@@ -9,11 +9,11 @@ export type Shown = {
   worktree: { id: string; name: string; hostId: string } | null
 }
 
-/** Tracks focus; `onShownRepoChanged` runs when the shown repo becomes another repo. */
+/** Tracks focus; `onShownRepoChanged` runs (and is awaited) when the shown repo becomes another repo. */
 export function createFocus(
   orca: OrcaWorkerApi,
   isMapped: (projectId: string) => Promise<boolean>,
-  onShownRepoChanged: () => void
+  onShownRepoChanged: () => Promise<void> | void
 ) {
   const shown: Shown = { repo: null, worktree: null }
   let focusedId: string | undefined
@@ -47,7 +47,7 @@ export function createFocus(
     const changed = shown.repo?.projectId !== projectId
     if (changed) shown.repo = { projectId, name: await repoName(projectId) }
     shown.worktree = { id: workspace.id, name: workspace.name, hostId: workspace.hostId ?? 'local' }
-    if (changed) onShownRepoChanged()
+    if (changed) await onShownRepoChanged()
   }
 
   orca.events.on('workspace.changed', ({ context }) => focused(context?.workspaceId))

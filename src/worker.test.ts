@@ -13,7 +13,16 @@ test('with no shown repo, the status bar shows the base text and the Inbox has n
     tone: 'neutral',
     tooltip: 'Sentry: open a worktree in a repo that uses Sentry'
   })
-  assert.deepEqual(await worker.request('inbox.get'), { shownRepo: null, shownWorktree: null })
+  assert.deepEqual(await worker.request('inbox.get'), {
+    shownRepo: null,
+    shownWorktree: null,
+    connection: null,
+    updatedAt: null,
+    inbox: null,
+    mine: null,
+    skipped: 0,
+    noAccess: false
+  })
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
