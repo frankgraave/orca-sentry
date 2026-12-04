@@ -26,6 +26,7 @@ import {
   type OrcaNode,
   type Tone
 } from 'orca'
+import { FeedbackCallout, openIssue } from './issue-screen'
 import './protocol'
 
 /** What the worker last said the Inbox shows; undefined until it answers. */
@@ -85,11 +86,12 @@ const REASONS: Record<string, { label: string; tone: Tone; icon: IconName }> = {
 }
 const UNRESOLVED = { label: 'Unresolved', tone: 'neutral' as Tone, icon: 'bug' as IconName }
 
-function IssueItem({ issue }: { issue: IssueRow }) {
+/** One row; pressing it opens the Issue screen with the tab's rows as its frozen list (§7.4). */
+function IssueItem({ issue, list }: { issue: IssueRow; list: string[] }) {
   const reason = REASONS[issue.substatus ?? ''] ?? UNRESOLVED
   const events = `${issue.events} ${issue.events === 1 ? 'event' : 'events'}`
   return (
-    <ListItem icon={reason.icon} title={issue.title}>
+    <ListItem icon={reason.icon} title={issue.title} onPress={() => openIssue(issue.id, list)}>
       <Text size="xs" muted truncate>
         <Text size="xs" weight="medium" tone={reason.tone}>
           {reason.label}
@@ -108,7 +110,7 @@ function Issues({ label, rows, empty }: { label: string; rows: IssueRow[]; empty
   return (
     <List label={label}>
       {rows.map((issue) => (
-        <IssueItem key={issue.id} issue={issue} />
+        <IssueItem key={issue.id} issue={issue} list={rows.map((row) => row.id)} />
       ))}
     </List>
   )
@@ -159,6 +161,7 @@ export function InboxScreen({ openSettings }: { openSettings: (tab?: 'connection
   return (
     <Stack gap="md">
       <Header title={`Sentry · ${view.shownRepo.name}`} subtitle={<Updated view={view} />} openSettings={() => openSettings()} />
+      <FeedbackCallout />
       <Body view={view} projectId={view.shownRepo.projectId} openSettings={openSettings} />
     </Stack>
   )

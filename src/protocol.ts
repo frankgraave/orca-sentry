@@ -3,7 +3,11 @@ export {}
 
 declare module 'orca' {
   /** A screen the panel can be asked to open on (§6.7 click targets). */
-  type PanelScreen = { screen: 'inbox' } | { screen: 'settings'; tab: 'connections' | 'repos' }
+  type PanelScreen =
+    | { screen: 'inbox' }
+    | { screen: 'settings'; tab: 'connections' | 'repos' }
+    /** The Issue screen of one Sentry issue, with no list to walk (§7.4 item 1). */
+    | { screen: 'issue'; issueId: string }
 
   /** A Connection as the panel sees it: no token, no ids it doesn't need (§4). */
   type ConnectionView = { id: string; name: string; org: string; status: 'OK' | 'Rejected' | 'Unreachable' }
