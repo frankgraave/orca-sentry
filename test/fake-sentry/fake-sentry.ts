@@ -1,7 +1,13 @@
 // A stateful fake Sentry HTTP server on localhost (spec §12.1). Each test scripts what it needs,
 // then points the code under test at `url`, so real HTTP, pagination and backoff code runs.
+// Routes start out answering the fixtures recorded from a real org (test/fixtures/sentry/,
+// written by `npm run record-fixtures`), with region and paging URLs pointing at the fake.
+import { readdirSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type { Fixture } from '../../scripts/record-fixtures'
+
+const FIXTURES = new URL('../fixtures/sentry/', import.meta.url)
 
 /** A route as `METHOD /path/`, where a `{name}` segment matches any one segment. */
 export type Route = `${'GET' | 'POST' | 'PUT' | 'DELETE'} /${string}`
@@ -59,9 +65,13 @@ export async function startFakeSentry(): Promise<FakeSentry> {
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
+  const url = `http://127.0.0.1:${port}`
+  for (const fixture of loadFixtures()) {
+    routes.set(fixture.route as Route, pointedAt(fixture, url))
+  }
 
   return {
-    url: `http://127.0.0.1:${port}`,
+    url,
     requests,
     set(route, body, response = { status: 200 }) {
       routes.set(route, { ...response, body })
@@ -75,6 +85,34 @@ export async function startFakeSentry(): Promise<FakeSentry> {
         server.close((error) => (error ? reject(error) : resolve()))
       })
   }
+}
+
+function loadFixtures(): Fixture[] {
+  return readdirSync(FIXTURES)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8')) as Fixture)
+}
+
+const SENTRY_ORIGIN = /https:\/\/([a-z0-9-]+\.)*sentry\.io/g
+
+/** The fixture's response with `regionUrl` values and paging links pointing at the fake. */
+function pointedAt({ status, headers, body }: Fixture, url: string): FakeResponse {
+  const pointedHeaders: Record<string, string> = {}
+  for (const [name, value] of Object.entries(headers)) {
+    pointedHeaders[name] = value.replace(SENTRY_ORIGIN, url)
+  }
+  return { status, headers: pointedHeaders, body: withRegionUrl(body, url) }
+}
+
+function withRegionUrl(value: unknown, url: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => withRegionUrl(item, url))
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [
+      key,
+      key === 'regionUrl' && typeof field === 'string' ? url : withRegionUrl(field, url)
+    ])
+  )
 }
 
 function find(

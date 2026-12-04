@@ -27,6 +27,31 @@ test('serves a scripted response and logs the request', async () => {
   }
 })
 
+test('serves the recorded fixtures by default, with region and paging URLs pointing at itself', async () => {
+  const sentry = await startFakeSentry()
+  try {
+    const root = await (await fetch(`${sentry.url}/api/0/`)).json()
+    assert.deepEqual(root.auth.scopes, ['event:read', 'event:write', 'org:read', 'project:read'])
+
+    const orgs = await (await fetch(`${sentry.url}/api/0/organizations/`)).json()
+    assert.equal(orgs[0].slug, 'orcasen')
+    assert.equal(orgs[0].links.regionUrl, sentry.url)
+
+    const org = await (await fetch(`${sentry.url}/api/0/organizations/orcasen/`)).json()
+    assert.equal(org.links.regionUrl, sentry.url)
+
+    const repos = await fetch(`${sentry.url}/api/0/organizations/orcasen/repos/`)
+    assert.equal(repos.headers.get('X-Hits'), '0')
+    assert.ok(
+      repos.headers.get('Link')?.startsWith(`<${sentry.url}/api/0/organizations/orcasen/repos/?`),
+      repos.headers.get('Link') ?? 'no Link header'
+    )
+    assert.deepEqual(await repos.json(), [])
+  } finally {
+    await sentry.close()
+  }
+})
+
 test('a scripted failure answers the next request, then the route answers as before', async () => {
   const sentry = await startFakeSentry()
   try {

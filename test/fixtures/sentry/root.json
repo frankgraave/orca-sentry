@@ -1,0 +1,60 @@
+{
+  "route": "GET /api/0/",
+  "status": 200,
+  "headers": {},
+  "body": {
+    "version": "0",
+    "auth": {
+      "scopes": [
+        "event:read",
+        "event:write",
+        "org:read",
+        "project:read"
+      ]
+    },
+    "user": {
+      "id": "5244445",
+      "name": "Test User",
+      "username": "user@example.com",
+      "email": "user@example.com",
+      "avatarUrl": "https://example.com/avatar.png",
+      "isActive": true,
+      "isSuspended": false,
+      "hasPasswordAuth": true,
+      "isManaged": false,
+      "dateJoined": "2026-12-03T22:07:53.110670Z",
+      "lastLogin": "2026-12-03T22:07:53.193551Z",
+      "has2fa": false,
+      "lastActive": "2026-12-04T08:44:20.036459Z",
+      "isSuperuser": false,
+      "isStaff": false,
+      "emails": [
+        {
+          "id": "5458598",
+          "email": "user@example.com",
+          "is_verified": true
+        }
+      ],
+      "experiments": {},
+      "options": {
+        "theme": "system",
+        "themeVariantDark": "default",
+        "language": "en",
+        "stacktraceOrder": -1,
+        "defaultIssueEvent": "recommended",
+        "timezone": "Europe/Amsterdam",
+        "clock24Hours": false,
+        "prefersIssueDetailsStreamlinedUI": null
+      },
+      "flags": {
+        "newsletter_consent_prompt": false
+      },
+      "avatar": {
+        "avatarType": "letter_avatar",
+        "avatarUuid": null,
+        "avatarUrl": null
+      },
+      "identities": []
+    }
+  }
+}
