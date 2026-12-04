@@ -10,6 +10,7 @@ import {
   Checkbox,
   EmptyState,
   Grid,
+  IconButton,
   plugin,
   read,
   Row,
@@ -214,18 +215,24 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
             </Button>
           </Grid>
         ) : (
-          <Grid columns={repo.remoteHost ? 2 : 3} gap="sm">
-            <Button variant="outline" disabled={waiting || !canMap} onPress={startMap}>
-              {mapped ? 'Edit projects' : 'Map'}
-            </Button>
+          // Edit projects and Detect again are icons, so the row fits a narrow panel; Not using
+          // Sentry keeps its words, as it deletes the Repo mapping, often with no confirmation (#85).
+          <Row gap="sm" align="center">
+            <IconButton
+              icon={mapped ? 'edit' : 'link'}
+              label={mapped ? 'Edit projects' : 'Map'}
+              variant="outline"
+              disabled={waiting || !canMap}
+              onPress={startMap}
+            />
             {repo.remoteHost ? null : (
-              <Button
+              <IconButton
+                icon="search"
+                label="Detect again"
                 variant="outline"
                 disabled={waiting || !canMap}
                 onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.detectAgain', id))}
-              >
-                Detect again
-              </Button>
+              />
             )}
             <Button
               variant="outline"
@@ -238,7 +245,7 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
             >
               Not using Sentry
             </Button>
-          </Grid>
+          </Row>
         )}
       </Stack>
     </Card>

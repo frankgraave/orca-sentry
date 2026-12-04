@@ -67,7 +67,7 @@ test('a mapped repo names its Connection and projects; Edit projects sends the t
   const view = await mount(panel, { host })
 
   assert.ok(view.find({ text: 'OrcaSen · node' }))
-  await view.press({ role: 'button', text: 'Edit projects' })
+  await view.press({ role: 'button', label: 'Edit projects' })
   assert.equal(view.valueOf(view.find({ label: 'node' })!), true)
   await view.toggle({ label: 'node-m4' })
   await view.press({ role: 'button', text: 'Save' })
@@ -78,13 +78,24 @@ test('a mapped repo names its Connection and projects; Edit projects sends the t
   await view.unmount()
 })
 
+test("a mapped repo's actions fit a narrow panel: Edit projects and Detect again are icons, Not using Sentry keeps its words (#85)", async () => {
+  const { host } = stubWorker([row({ status: 'Mapped (auto)', connection: ORCASEN, projects: [NODE] })])
+  const view = await mount(panel, { host })
+
+  assert.equal(view.find({ type: 'IconButton', label: 'Edit projects' })?.props.icon, 'edit')
+  assert.equal(view.find({ type: 'IconButton', label: 'Detect again' })?.props.icon, 'search')
+  assert.equal(view.find({ type: 'Button', text: 'Not using Sentry' })?.type, 'Button')
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
 test('a repo Not using Sentry only offers to use Sentry again', async () => {
   const { host, sent } = stubWorker([row({ status: 'Not using Sentry' })], {
     'repos.unmarkNotUsingSentry': { ok: true }
   })
   const view = await mount(panel, { host })
 
-  assert.equal(view.find({ role: 'button', text: 'Detect again' }), null)
+  assert.equal(view.find({ role: 'button', label: 'Detect again' }), null)
   await view.press({ role: 'button', text: 'Use Sentry' })
   assert.ok(sent.some(({ name }) => name === 'repos.unmarkNotUsingSentry'))
   await view.unmount()
@@ -96,8 +107,8 @@ test('a repo on a remote host has no Detect again, and shows its line', async ()
   ])
   const view = await mount(panel, { host })
 
-  assert.equal(view.find({ role: 'button', text: 'Detect again' }), null)
-  assert.ok(view.find({ role: 'button', text: 'Map' }))
+  assert.equal(view.find({ role: 'button', label: 'Detect again' }), null)
+  assert.ok(view.find({ role: 'button', label: 'Map' }))
   assert.ok(view.find({ text: "Pick a Sentry project (remote host, can't read git)" }))
   await view.unmount()
 })
@@ -140,7 +151,7 @@ test('an edit that would unlink Linked issues asks first; Cancel saves nothing, 
     }
   )
   const view = await mount(panel, { host })
-  await view.press({ role: 'button', text: 'Edit projects' })
+  await view.press({ role: 'button', label: 'Edit projects' })
   await view.toggle({ label: 'node-m4' })
   await view.press({ role: 'button', text: 'Save' })
   assert.deepEqual(sent.filter(({ name }) => name === 'repos.unlinking').at(-1)?.input, {
