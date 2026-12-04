@@ -270,13 +270,13 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       }
     },
 
-    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). `known` gives its project and
+    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). `fromDetail` gives its project and
      *  substatus when the Inbox cache doesn't have it. */
-    async skip(issueId: string, known?: { projectId: string; substatus: string }): Promise<{ ok: true } | { ok: false; message: string }> {
+    async skip(issueId: string, fromDetail?: { projectId: string; substatus: string }): Promise<{ ok: true } | { ok: false; message: string }> {
       const listed = cache?.inbox.issues.find((i) => String(i.id) === issueId)
-      const about = listed ? { projectId: String(listed.project.id), substatus: listed.substatus ?? '' } : known
-      if (!cache || !about) return { ok: false, message: 'This Sentry issue is no longer in the Inbox' }
-      await skips.add({ connectionId: cache.connectionId, issueId, skippedAt: Date.now(), ...about })
+      const issue = listed ? { projectId: String(listed.project.id), substatus: listed.substatus ?? '' } : fromDetail
+      if (!cache || !issue) return { ok: false, message: 'This Sentry issue is no longer in the Inbox' }
+      await skips.add({ connectionId: cache.connectionId, issueId, skippedAt: Date.now(), ...issue })
       await onChanged()
       return { ok: true }
     },

@@ -20,14 +20,13 @@ import {
   Tabs,
   Text,
   update,
-  type IconName,
   type InboxView,
   type IssueRow,
-  type OrcaNode,
-  type Tone
+  type OrcaNode
 } from 'orca'
 import { FeedbackCallout, openIssue } from './issue-screen'
 import './protocol'
+import { REASONS, UNRESOLVED } from './reasons'
 
 /** What the worker last said the Inbox shows; undefined until it answers. */
 const inboxView = atom<InboxView | undefined>(undefined)
@@ -78,13 +77,6 @@ async function loadAll(projectId: string, more: boolean): Promise<void> {
   })
 }
 
-/** The reason an issue is listed, its colour, and its grey icon (§7.3). */
-const REASONS: Record<string, { label: string; tone: Tone; icon: IconName }> = {
-  regressed: { label: 'Regression', tone: 'danger', icon: 'warning' },
-  escalating: { label: 'Escalating', tone: 'warning', icon: 'zap' },
-  new: { label: 'New', tone: 'accent', icon: 'bell' }
-}
-const UNRESOLVED = { label: 'Unresolved', tone: 'neutral' as Tone, icon: 'bug' as IconName }
 
 /** One row; pressing it opens the Issue screen with the tab's rows as its frozen list (§7.4). */
 function IssueItem({ issue, list }: { issue: IssueRow; list: string[] }) {

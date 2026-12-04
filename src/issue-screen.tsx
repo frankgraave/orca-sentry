@@ -34,17 +34,18 @@ import {
   type FrameView,
   type IconName,
   type IssueView,
-  type Tone,
+  type OrcaNode,
   type TriageAction
 } from 'orca'
 import './protocol'
+import { REASONS } from './reasons'
 
 /** The open Issue screen: the Sentry issue, and the frozen list of the tab it came from; null for
  *  the status bar's click target, which has no list (§7.4 item 1). */
 type Opened = { issueId: string; list: string[] | null; acted: string[] }
 export const openedIssue = atom<Opened | null>(null)
 /** The fetched view of the open Sentry issue, or why it couldn't be fetched. */
-const loaded = atom<{ issueId: string; issue?: IssueView; error?: string } | null>(null)
+const loaded = atom<{ issue?: IssueView; error?: string } | null>(null)
 
 /** The one feedback Callout (§7.2): a result with Undo, a failed Undo with Retry, or a refusal. */
 type Notice =
@@ -73,13 +74,13 @@ export function closeIssue(): void {
 }
 
 function load(issueId: string): void {
-  set(loaded, { issueId })
+  set(loaded, {})
   set(selectedFrame, null)
   set(source, null)
   set(commentDraft, '')
   void plugin.request('issue.get', { issueId }).then((result) => {
     if (read(openedIssue)?.issueId !== issueId) return
-    set(loaded, result.ok ? { issueId, issue: result.issue } : { issueId, error: result.message })
+    set(loaded, result.ok ? { issue: result.issue } : { error: result.message })
     if (result.ok) loadSource(result.issue)
   })
 }
@@ -106,7 +107,7 @@ async function act(issue: IssueView, action: TriageAction): Promise<void> {
     const result = await plugin.request('issue.act', { issueId: issue.id, action })
     if (!result.ok) return set(notice, { kind: 'refused', message: result.message })
     set(notice, { kind: 'done', feedback: result.feedback })
-    // The issue leaves the list it came from; the next one opens.
+    // The Sentry issue leaves the list it came from; the next one opens.
     update(openedIssue, (opened) => (opened ? { ...opened, acted: [...opened.acted, issue.id] } : opened))
     const opened = read(openedIssue)
     go(opened && neighbour(opened, 1))
@@ -120,6 +121,9 @@ async function undo(feedback: Feedback): Promise<void> {
   try {
     const result = await plugin.request('issue.undo', { feedbackId: feedback.id })
     set(notice, result.ok ? null : { kind: 'undo failed', feedback, message: result.message })
+    // The open Sentry issue shows what the Undo wrote back, e.g. a deleted comment (§7.4 item 6).
+    const opened = read(openedIssue)
+    if (result.ok && opened) load(opened.issueId)
   } finally {
     set(busy, false)
   }
@@ -155,12 +159,6 @@ export function FeedbackCallout() {
   )
 }
 
-const REASONS: Record<string, { label: string; tone: Tone }> = {
-  regressed: { label: 'Regression', tone: 'danger' },
-  escalating: { label: 'Escalating', tone: 'warning' },
-  new: { label: 'New', tone: 'accent' }
-}
-const basename = (file: string) => file.split('/').pop() ?? file
 const NO_SOURCE_REMOTE = "Source isn't available for remote-host worktrees in v1"
 
 /** Why the source can't be read, or null when the shown worktree has it (§7.4). */
@@ -223,8 +221,8 @@ export function IssueScreen() {
           />
           {opened.list ? (
             <>
-              <IconButton icon="collapse" label="Previous issue" variant="ghost" disabled={!neighbour(opened, -1)} onPress={() => go(neighbour(opened, -1))} />
-              <IconButton icon="expand" label="Next issue" variant="ghost" disabled={!neighbour(opened, 1)} onPress={() => go(neighbour(opened, 1))} />
+              <IconButton icon="collapse" label="Previous Sentry issue" variant="ghost" disabled={!neighbour(opened, -1)} onPress={() => go(neighbour(opened, -1))} />
+              <IconButton icon="expand" label="Next Sentry issue" variant="ghost" disabled={!neighbour(opened, 1)} onPress={() => go(neighbour(opened, 1))} />
             </>
           ) : null}
         </Row>
@@ -243,7 +241,7 @@ export function IssueScreen() {
   )
 }
 
-function Stat({ label, value }: { label: string; value: string | null }) {
+function Stat({ label, value }: { label: string; value: OrcaNode }) {
   return (
     <Box border radius="md" paddingX="sm" paddingY="xs">
       <Stack gap="none">
@@ -276,7 +274,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
             <Text size="sm" muted>
               in
             </Text>
-            {/* editor.open has no line: the file opens at the top; the label keeps file:line. */}
+            {/* editor.open has no line: the file opens at the top; the label keeps file:line (§7.4). */}
             <Button
               size="xs"
               variant="ghost"
@@ -285,7 +283,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
               tooltip={unavailable ?? `Open ${issue.location.file}`}
               onPress={() => issue.location && openFile(issue.location.file)}
             >
-              {`${basename(issue.location.file)}${issue.location.line ? `:${issue.location.line}` : ''}`}
+              {`${issue.location.file}${issue.location.line ? `:${issue.location.line}` : ''}`}
             </Button>
           </Row>
         ) : null}
@@ -293,16 +291,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
       <Grid columns={4} gap="xs">
         <Stat label="Events" value={String(issue.events)} />
         <Stat label="Users" value={String(issue.users)} />
-        <Box border radius="md" paddingX="sm" paddingY="xs">
-          <Stack gap="none">
-            <Text size="xs" muted>
-              Last seen
-            </Text>
-            <Text size="sm" weight="semibold">
-              <RelativeTime at={Date.parse(issue.lastSeen)} format="short" />
-            </Text>
-          </Stack>
-        </Box>
+        <Stat label="Last seen" value={<RelativeTime at={Date.parse(issue.lastSeen)} format="short" />} />
         <Stat label="Release" value={issue.release} />
       </Grid>
       {issue.regression ? <Callout tone="danger" icon="warning" title={regressionText(issue.regression)} /> : null}
@@ -375,7 +364,7 @@ function Trace({ issue }: { issue: IssueView }) {
           {shownSource.error}
         </Text>
       ) : shownSource?.code !== undefined && current ? (
-        <CodeView label={`${basename(current.file)}:${current.line}`} code={shownSource.code} />
+        <CodeView label={`${current.file}:${current.line}`} code={shownSource.code} />
       ) : null}
     </Stack>
   )

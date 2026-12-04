@@ -1,10 +1,11 @@
 // The Issue screen's worker side (spec §7.4, §6.3 issue cache): the view of one Sentry issue of the
 // shown repo, the triage writes with their Undo, comments, and the source from the shown worktree.
-import { readFile } from 'node:fs/promises'
-import { isAbsolute, join, relative } from 'node:path'
-import type { ActivityView, Feedback, FrameView, InfoGroup, IssueView, SourceAccess, TriageAction } from 'orca'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import type { ActivityView, Feedback, FrameView, InfoGroup, IssueView, SourceAccess, SourceLine, TriageAction } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { reasonOf, refuse, type Connection, type Refusal } from './connections'
+import type { Shown, ShownWorktree } from './focus'
 import type { createInbox } from './inbox'
 import type { RepoRecord } from './repo-mapping'
 import type { SentryResponse } from './sentry-api'
@@ -15,6 +16,8 @@ import type { createSkips } from './skips'
 const ISSUE_CACHE_MS = 30_000
 /** Lines of source shown on each side of a frame's line (§7.4 Trace). */
 const SOURCE_CONTEXT = 5
+/** Larger files aren't read for the source view. */
+const SOURCE_MAX_BYTES = 2 * 1024 * 1024
 const NO_ACCESS = 'Sentry refused this: no access to this project'
 
 type Person = { id?: string; name?: string | null; type?: string; email?: string | null }
@@ -61,7 +64,7 @@ const repoPath = (frame: SentryFrame) =>
   (frame.filename ?? frame.absPath ?? '').replace(/^webpack:\/\/\/?/, '').replace(/^\.?\/+/, '')
 
 const versionOf = (release: IssueDetail['firstRelease']) => release?.shortVersion ?? release?.version ?? null
-const when = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`
+const utcMinute = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`
 
 function exceptionOf(event: SentryEvent | null) {
   const entry = event?.entries?.find((e) => e.type === 'exception') as
@@ -100,16 +103,16 @@ function activityOf(activity: SentryActivity[]): ActivityView[] {
   const views: ActivityView[] = []
   for (const item of activity) {
     const data = item.data ?? {}
-    const at = (kind: ActivityView['kind'], text: string) =>
+    const add = (kind: ActivityView['kind'], text: string) =>
       views.push({ id: String(item.id), kind, text, at: item.dateCreated, by: item.user?.name ?? null })
-    if (item.type === 'first_seen') at('first seen', 'First seen')
+    if (item.type === 'first_seen') add('first seen', 'First seen')
     else if (item.type === 'set_resolved_in_release') {
-      at('resolved', data.version ? `Resolved in ${String(data.version)}` : 'Resolved in the next release')
-    } else if (item.type.startsWith('set_resolved')) at('resolved', 'Resolved')
-    else if (item.type === 'set_regression') at('regressed', data.version ? `Regressed in ${String(data.version)}` : 'Regressed')
+      add('resolved', data.version ? `Resolved in ${String(data.version)}` : 'Resolved in the next release')
+    } else if (item.type.startsWith('set_resolved')) add('resolved', 'Resolved')
+    else if (item.type === 'set_regression') add('regressed', data.version ? `Regressed in ${String(data.version)}` : 'Regressed')
     else if (item.type === 'assigned') {
-      at('assigned', `Assigned to ${String(data.assigneeName ?? data.assigneeEmail ?? data.assignee ?? 'someone')}`)
-    } else if (item.type === 'note') at('comment', String(data.text ?? ''))
+      add('assigned', `Assigned to ${String(data.assigneeName ?? data.assigneeEmail ?? data.assignee ?? 'someone')}`)
+    } else if (item.type === 'note') add('comment', String(data.text ?? ''))
   }
   return views.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }
@@ -130,8 +133,8 @@ function infoOf(detail: IssueDetail, event: SentryEvent | null, location: IssueV
     {
       title: 'History',
       items: [
-        { label: 'First seen', value: when(detail.firstSeen) },
-        { label: 'Last seen', value: when(detail.lastSeen) },
+        { label: 'First seen', value: utcMinute(detail.firstSeen) },
+        { label: 'Last seen', value: utcMinute(detail.lastSeen) },
         { label: 'First release', value: versionOf(detail.firstRelease) ?? '–' },
         { label: 'Last release', value: versionOf(detail.lastRelease) ?? '–' },
         { label: 'Events', value: detail.count },
@@ -152,7 +155,6 @@ function infoOf(detail: IssueDetail, event: SentryEvent | null, location: IssueV
   ]
 }
 
-type ShownWorktree = { id: string; name: string; hostId: string; path: string } | null
 
 type Deps = {
   orca: OrcaWorkerApi
@@ -161,7 +163,7 @@ type Deps = {
   inbox: ReturnType<typeof createInbox>
   loadConnections: () => Promise<Connection[]>
   mappingOf: (projectId: string) => Promise<RepoRecord['mapping'] | undefined>
-  shown: () => { repo: { projectId: string; name: string } | null; worktree: ShownWorktree }
+  shown: () => Shown
 }
 
 export function createIssues({ orca, client, skips, inbox, loadConnections, mappingOf, shown }: Deps) {
@@ -196,13 +198,10 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     const cached = cache.get(issueId)
     if (cached && Date.now() - cached.at < ISSUE_CACHE_MS) return cached
     const path = issuePath(connection, issueId)
-    const detail = await client.get<IssueDetail>(connection, path, [], { background: false })
-    if (detail.kind === 'waiting') return refuse('Sentry asks to wait')
+    const detail = await client.fetch<IssueDetail>(connection, path)
     if (detail.kind !== 'ok') return refusalOf(detail, connection, 'load the Sentry issue')
-    let event = await client.get<SentryEvent>(connection, `${path}events/recommended/`, [], { background: false })
-    if (event.kind === 'status' && event.status === 404) {
-      event = await client.get<SentryEvent>(connection, `${path}events/latest/`, [], { background: false })
-    }
+    let event = await client.fetch<SentryEvent>(connection, `${path}events/recommended/`)
+    if (event.kind === 'status' && event.status === 404) event = await client.fetch<SentryEvent>(connection, `${path}events/latest/`)
     const fetched = { at: Date.now(), detail: detail.body, event: event.kind === 'ok' ? event.body : null }
     cache.set(issueId, fetched)
     return fetched
@@ -215,13 +214,21 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     return worktree.hostId === 'local' ? { kind: 'worktree', worktree: view } : { kind: 'remote host', worktree: view }
   }
 
-  /** The file's absolute path in the shown worktree; null when there is none or it leaves it. */
-  function inWorktree(file: string): string | null {
+  /** The file's real path in the shown worktree, symlinks resolved; null when the file isn't there
+   *  or resolves outside the worktree. Frame filenames come from Sentry events, so they are not
+   *  trusted (§7.4). */
+  async function inWorktree(file: string): Promise<string | null> {
     const worktree = shown().worktree
     if (!worktree || worktree.hostId !== 'local') return null
-    const path = join(worktree.path, file)
-    const inside = relative(worktree.path, path)
-    return inside && !inside.startsWith('..') && !isAbsolute(inside) ? path : null
+    try {
+      const root = await realpath(worktree.path)
+      const path = await realpath(join(root, file))
+      const inside = relative(root, path)
+      const leaves = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)
+      return inside && !leaves ? path : null
+    } catch {
+      return null
+    }
   }
 
   function feedback(message: string, undo: () => Promise<Result>): Feedback {
@@ -238,19 +245,39 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     return { ok: true }
   }
 
-  /** The body that writes back a prior status (§7.4 item 6 Undo). */
+  /** The PUT that writes back a prior status (§7.4 item 6 Undo). Sentry reads `statusDetails` in
+   *  another shape than it accepts: an archive window reads as `ignoreUntil` and is written as the
+   *  minutes left in `ignoreDuration`; `actor` is read-only. */
   function priorStatus(detail: IssueDetail): Record<string, unknown> {
+    const read = detail.statusDetails ?? {}
+    const pick = (keys: string[]) => Object.fromEntries(keys.filter((key) => read[key] != null).map((key) => [key, read[key]]))
     if (detail.status === 'ignored') {
-      return { status: 'ignored', substatus: detail.substatus, statusDetails: detail.statusDetails ?? {} }
+      const statusDetails = pick(['ignoreCount', 'ignoreWindow', 'ignoreUserCount', 'ignoreUserWindow'])
+      const until = typeof read.ignoreUntil === 'string' ? Date.parse(read.ignoreUntil) : NaN
+      if (Number.isFinite(until)) statusDetails.ignoreDuration = Math.max(1, Math.ceil((until - Date.now()) / 60_000))
+      return { status: 'ignored', substatus: detail.substatus, statusDetails }
     }
-    if (detail.status === 'resolved') return { status: 'resolved', statusDetails: detail.statusDetails ?? {} }
+    if (detail.status === 'resolved') {
+      return { status: 'resolved', statusDetails: pick(['inRelease', 'inNextRelease', 'inCommit']) }
+    }
     return { status: 'unresolved' }
+  }
+
+  /** The target repo, or the refusal when there is no shown repo. */
+  async function targetOrRefusal() {
+    return (await target()) ?? refuse('Open a worktree in a repo that uses Sentry')
+  }
+
+  /** What Resolve and Archive write, and what the feedback says (§7.4 item 6). */
+  const STATUS_WRITES = {
+    resolve: { body: { status: 'resolved' }, done: 'Resolved' },
+    archive: { body: { status: 'ignored', substatus: 'archived_until_escalating' }, done: 'Archived' }
   }
 
   return {
     async get(issueId: string): Promise<{ ok: true; issue: IssueView } | Refusal> {
-      const shownTarget = await target()
-      if (!shownTarget) return refuse('Open a worktree in a repo that uses Sentry')
+      const shownTarget = await targetOrRefusal()
+      if (!('connection' in shownTarget)) return shownTarget
       const { repo, mapping, connection } = shownTarget
       const fetched = await fetchIssue(connection, issueId)
       if (!('detail' in fetched)) return fetched
@@ -288,10 +315,11 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
 
     /** Resolve, Archive, Take or Skip (§7.4 item 6). The prior state is kept for Undo. */
     async act(issueId: string, action: TriageAction): Promise<{ ok: true; feedback: Feedback } | Refusal> {
-      const shownTarget = await target()
-      if (!shownTarget) return refuse('Open a worktree in a repo that uses Sentry')
+      const shownTarget = await targetOrRefusal()
+      if (!('connection' in shownTarget)) return shownTarget
       const { connection } = shownTarget
-      const fetched = cache.get(issueId) ?? (await fetchIssue(connection, issueId))
+      // The prior state Undo writes back is at most 30 s old (§6.3).
+      const fetched = await fetchIssue(connection, issueId)
       if (!('detail' in fetched)) return fetched
       const { detail } = fetched
       const name = detail.shortId
@@ -324,14 +352,14 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
           })
         }
       }
-      const body = action === 'resolve' ? { status: 'resolved' } : { status: 'ignored', substatus: 'archived_until_escalating' }
+      const write = STATUS_WRITES[action]
       const prior = priorStatus(detail)
-      const done = await put(connection, issueId, body, `${action} ${name}`)
+      const done = await put(connection, issueId, write.body, `${action} ${name}`)
       if (!done.ok) return done
       await inbox.forget(issueId, ['inbox', 'mine'])
       return {
         ok: true,
-        feedback: feedback(`${action === 'resolve' ? 'Resolved' : 'Archived'} ${name}`, async () => {
+        feedback: feedback(`${write.done} ${name}`, async () => {
           const undone = await put(connection, issueId, prior, 'undo')
           if (undone.ok) void inbox.poll()
           return undone
@@ -342,8 +370,8 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     /** Posts a comment; its Undo deletes it (§7.4 Activity). */
     async comment(issueId: string, text: string): Promise<{ ok: true; feedback: Feedback } | Refusal> {
       if (!text.trim()) return refuse('A comment needs some text')
-      const shownTarget = await target()
-      if (!shownTarget) return refuse('Open a worktree in a repo that uses Sentry')
+      const shownTarget = await targetOrRefusal()
+      if (!('connection' in shownTarget)) return shownTarget
       const { connection } = shownTarget
       const path = `${issuePath(connection, issueId)}comments/`
       const posted = await client.write<{ id: string }>(connection, path, { method: 'POST', body: { text } })
@@ -376,15 +404,10 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     /** Opens a frame's file in the shown worktree, at the top (§7.4 item 3). */
     async openFile(file: string): Promise<Result> {
       const worktree = shown().worktree
-      const path = inWorktree(file)
+      const path = await inWorktree(file)
       if (!worktree || !path) return refuse(`${file} isn't in this worktree`)
       try {
-        await readFile(path)
-      } catch {
-        return refuse(`${file} isn't in this worktree`)
-      }
-      try {
-        await orca.host.call('editor.open', { workspaceId: worktree.id, path: file })
+        await orca.host.call('editor.open', { workspaceId: worktree.id, path: relative(await realpath(worktree.path), path) })
       } catch (error) {
         return refuse(`Couldn't open ${file}: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -392,11 +415,12 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     },
 
     /** The source around `line` from the shown worktree on disk (§7.4 Trace). */
-    async source(file: string, line: number | null): Promise<{ ok: true; lines: { number: number; text: string }[] } | Refusal> {
-      const path = inWorktree(file)
+    async source(file: string, line: number | null): Promise<{ ok: true; lines: SourceLine[] } | Refusal> {
+      const path = await inWorktree(file)
       if (!path) return refuse(`${file} isn't in this worktree`)
       let text: string
       try {
+        if ((await stat(path)).size > SOURCE_MAX_BYTES) return refuse(`${file} is too large to show`)
         text = await readFile(path, 'utf8')
       } catch {
         return refuse(`${file} isn't in this worktree`)

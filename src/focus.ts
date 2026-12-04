@@ -4,9 +4,12 @@ import type { OrcaWorkerApi } from 'orca/worker'
 
 type Workspace = { id: string; name: string; projectId?: string | null; hostId: string | null; path: string }
 
-type Shown = {
+/** The worktree the Sentry panel follows (§6.1), or null. */
+export type ShownWorktree = { id: string; name: string; hostId: string; path: string } | null
+
+export type Shown = {
   repo: { projectId: string; name: string } | null
-  worktree: { id: string; name: string; hostId: string; path: string } | null
+  worktree: ShownWorktree
 }
 
 /** Tracks focus; `onShownRepoChanged` runs (and is awaited) when the shown repo becomes another repo. */

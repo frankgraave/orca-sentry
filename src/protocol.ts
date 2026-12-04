@@ -91,6 +91,8 @@ declare module 'orca' {
     | { kind: 'worktree'; worktree: { id: string; name: string } }
     | { kind: 'no worktree'; repo: string }
     | { kind: 'remote host'; worktree: { id: string; name: string } }
+  /** One line of a frame's source, read from the shown worktree (§7.4 Trace). */
+  type SourceLine = { number: number; text: string }
   /** What the Issue screen shows (§7.4), from the Sentry issue detail and its recommended event. */
   type IssueView = {
     id: string
@@ -194,7 +196,7 @@ declare module 'orca' {
     /** The source around a frame's line, from the shown worktree on disk (§7.4 Trace). */
     'issue.source': {
       input: { file: string; line: number | null }
-      output: { ok: true; lines: { number: number; text: string }[] } | Refused
+      output: { ok: true; lines: SourceLine[] } | Refused
     }
     /** The pending target a status bar click left (§6.7), cleared by taking it. */
     'panel.takeTarget': { output: { target: PanelScreen | null } }

@@ -98,6 +98,14 @@ export default defineCheck({
       'issue.source': { ok: true, lines: PAY_TS.map((text, at) => ({ number: 84 + at, text })) }
     }
   },
+  // No worktree of the repo is open: the source view and file button ask for one (§7.4).
+  'issue-screen-no-worktree': {
+    requests: {
+      'inbox.get': { ...SHOWN, shownWorktree: null },
+      'panel.takeTarget': { target: { screen: 'issue', issueId: NODE_3.id } },
+      'issue.get': { ok: true, issue: { ...NODE_3, source: { kind: 'no worktree', repo: 'api' } } }
+    }
+  },
   'inbox-filled': { requests: { 'inbox.get': SHOWN } },
   'inbox-empty': { requests: { 'inbox.get': { ...SHOWN, inbox: { rows: [], count: '0' }, skipped: 0 } } },
   // Unreachable keeps the cached list and says when it was last updated (§7.3).

@@ -55,7 +55,7 @@ export type SentryResponse<T> =
 
 /** Sends a full Sentry URL with the token, within 10 s, keeping the headers: a GET, or `write`.
  *  A 204 answers with a null body. */
-export async function getWithHeaders<T>(url: string, token: string, write?: Write): Promise<SentryResponse<T>> {
+export async function request<T>(url: string, token: string, write?: Write): Promise<SentryResponse<T>> {
   const response = await send(url, token, write)
   if (!(response instanceof Response)) return response
   if (!response.ok) return { kind: 'status', status: response.status, headers: response.headers }

@@ -121,8 +121,17 @@ test('Undo of Resolve and Archive writes back the prior status, substatus and st
       undo: { status: 'ignored', substatus: 'archived_until_condition_met', statusDetails: { ignoreCount: 10 } }
     },
     {
-      fields: { status: 'resolved', substatus: null, statusDetails: { inRelease: 'verify@0.1.1' } },
+      fields: { status: 'resolved', substatus: null, statusDetails: { inRelease: 'verify@0.1.1', actor: { id: '1' } } },
       undo: { status: 'resolved', statusDetails: { inRelease: 'verify@0.1.1' } }
+    },
+    {
+      // Archived for an hour: Sentry reads `ignoreUntil` but writes `ignoreDuration` in minutes.
+      fields: {
+        status: 'ignored',
+        substatus: 'archived_until_condition_met',
+        statusDetails: { ignoreUntil: new Date(Date.now() + 60 * 60_000).toISOString(), actor: { id: '1' } }
+      },
+      undo: { status: 'ignored', substatus: 'archived_until_condition_met', statusDetails: { ignoreDuration: 60 } }
     }
   ]
   for (const [i, { fields, undo }] of priors.entries()) {
@@ -258,6 +267,17 @@ test("the Trace source view reads around the frame's line from the shown worktre
   assert.deepEqual(await worker.request('issue.source', { file: '../../etc/passwd', line: 1 }), {
     ok: false,
     message: "../../etc/passwd isn't in this worktree"
+  })
+  // A symlink that leads out of the worktree is outside it too.
+  const { mkdtemp, symlink, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const outside = join(await mkdtemp(join(tmpdir(), 'outside-')), 'secret.txt')
+  await writeFile(outside, 'secret')
+  await symlink(outside, join(root, 'src/leak.ts'))
+  assert.deepEqual(await worker.request('issue.source', { file: 'src/leak.ts', line: 1 }), {
+    ok: false,
+    message: "src/leak.ts isn't in this worktree"
   })
   assert.deepEqual(await worker.request('issue.openFile', { file: 'src/gone.ts' }), {
     ok: false,

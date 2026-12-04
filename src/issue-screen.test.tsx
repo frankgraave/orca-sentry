@@ -91,7 +91,7 @@ test('a row opens the Issue screen: x of y, pills, title, file button, stat tile
   assert.equal(view.find({ type: 'Badge', text: 'high priority' })?.props.tone, 'warning')
   assert.ok(view.find({ type: 'Badge', text: 'NODE-1' }))
   assert.equal(view.find({ role: 'heading', text: 'Error 1' })?.props.level, 1)
-  assert.ok(view.find({ role: 'button', text: 'pay.ts:88' }))
+  assert.ok(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' }))
   for (const [label, value] of [['Events', '4'], ['Users', '2'], ['Release', 'verify@0.1.1']]) {
     assert.ok(view.find({ text: label }), label)
     assert.ok(view.find({ text: value }), value)
@@ -104,8 +104,8 @@ test('a row opens the Issue screen: x of y, pills, title, file button, stat tile
 
 test('the arrows walk the frozen list; Back returns to the Inbox (§7.4 item 1)', async () => {
   const { view, sent } = await openFirst()
-  assert.equal(view.find({ role: 'button', label: 'Previous issue' })?.disabled, true)
-  await view.press({ role: 'button', label: 'Next issue' })
+  assert.equal(view.find({ role: 'button', label: 'Previous Sentry issue' })?.disabled, true)
+  await view.press({ role: 'button', label: 'Next Sentry issue' })
   assert.ok(view.find({ text: '2 of 3' }))
   assert.deepEqual(requestsOf(sent, 'issue.get'), [{ issueId: '1' }, { issueId: '2' }])
 
@@ -121,7 +121,7 @@ test('Resolve shows the feedback Callout and opens the next issue; the arrows sk
   assert.ok(view.find({ type: 'Callout', label: 'Resolved NODE-1' }))
   assert.ok(view.find({ text: '2 of 3' }))
   // x / y doesn't jump, but the arrow skips NODE-1.
-  assert.equal(view.find({ role: 'button', label: 'Previous issue' })?.disabled, true)
+  assert.equal(view.find({ role: 'button', label: 'Previous Sentry issue' })?.disabled, true)
   await view.unmount()
 })
 
@@ -173,14 +173,14 @@ test('Trace lists frames crash first, framework frames behind "Show framework", 
 test('with no shown worktree or a remote one, the source view and file button say why (§7.4)', async () => {
   let { view } = await openFirst({ 'issue.get': { ok: true, issue: issueView('1', { source: { kind: 'no worktree', repo: 'api' } }) } })
   assert.ok(view.find({ text: 'Open a worktree in api to see the source' }))
-  assert.equal(view.find({ role: 'button', text: 'pay.ts:88' })?.disabled, true)
+  assert.equal(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' })?.disabled, true)
   await view.unmount()
 
   ;({ view } = await openFirst({
     'issue.get': { ok: true, issue: issueView('1', { source: { kind: 'remote host', worktree: { id: 'x', name: 'x' } } }) }
   }))
   assert.ok(view.find({ text: "Source isn't available for remote-host worktrees in v1" }))
-  assert.equal(view.find({ role: 'button', text: 'pay.ts:88' })?.disabled, true)
+  assert.equal(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' })?.disabled, true)
   await view.unmount()
 })
 
@@ -219,7 +219,7 @@ test("the status bar's click target opens the Issue screen with no list; an acti
   assert.deepEqual(requestsOf(sent, 'issue.get'), [{ issueId: '7' }])
   assert.ok(view.find({ role: 'heading', text: 'Error 7' }))
   assert.equal(view.find({ text: /of/ }), null)
-  assert.equal(view.find({ role: 'button', label: 'Next issue' }), null)
+  assert.equal(view.find({ role: 'button', label: 'Next Sentry issue' }), null)
 
   await view.press({ role: 'button', text: 'Resolve' })
   assert.ok(view.find({ role: 'tab', text: 'Inbox 3' }))

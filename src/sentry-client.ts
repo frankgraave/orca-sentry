@@ -2,7 +2,7 @@
 // Connection's status, its 429 wait and its Unreachable backoff, and when it last sent anything.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { tokenKey, type Connection, type ConnectionStatus } from './connections'
-import { getWithHeaders, type SentryResponse, type Write } from './sentry-api'
+import { request, type SentryResponse, type Write } from './sentry-api'
 
 /** Unreachable backoff: 1, 2, 4, 8 min, then 15 min (§6.5). */
 const BACKOFF_MS = [1, 2, 4, 8, 15].map((min) => min * 60_000)
@@ -55,7 +55,7 @@ export function createSentryClient(
     const url = `${connection.apiBaseUrl}/api/0/${path}${search ? `?${search}` : ''}`
     const health = healthOf(connection.id)
     health.lastSentAt = Date.now()
-    const result = await getWithHeaders<T>(url, token, write)
+    const result = await request<T>(url, token, write)
 
     if (result.kind === 'ok') {
       health.failures = 0
@@ -97,6 +97,11 @@ export function createSentryClient(
     ): Promise<CallResult<T>> {
       if (background && blocked(connection)) return { kind: 'waiting' }
       return call<T>(connection, path, query)
+    },
+
+    /** A GET for the panel (§6.5): it goes through waits. */
+    fetch<T>(connection: Connection, path: string): Promise<SentryResponse<T>> {
+      return call<T>(connection, path, [])
     },
 
     /** A PUT, POST or DELETE from the panel (§7.4); writes never wait. */
