@@ -54,3 +54,7 @@ test('the default template renders the Sentry issue in full (§8.2)', () => {
   assert.ok(rendered.includes("Don't change the issue's status in Sentry: merging this branch takes\ncare of that."))
   assert.ok(!rendered.includes('{{'))
 })
+
+test("the default template sends the agent to this plugin's sentry-for-orca MCP server, not another Sentry connector", () => {
+  assert.ok(DEFAULT_TEMPLATE.includes('get_issue tool of the sentry-for-orca MCP server'))
+})

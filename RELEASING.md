@@ -6,7 +6,7 @@ How a version of Sentry for Orca is shipped (spec §13.3). The plugin and the MC
 
 - [ ] npm: create the package `@frankgraave/sentry-for-orca-mcp` and add **trusted publishing** for the GitHub repo `frankgraave/orca-sentry`, workflow `release.yml`, environment `npm`. No npm token is stored anywhere.
 - [ ] GitHub: create the environment `npm` (Settings → Environments); limit it to the `main` branch.
-- [ ] GitHub: add the repo topic `orca-plugin`, so orca.dev/plugins lists it (§13.2).
+- [ ] GitHub: add the repo topic `orca-plugin`, so orca.dev/plugins lists it (§13.2). The repo needs a license, which it has (MIT).
 
 ## Each release
 
@@ -27,7 +27,7 @@ How a version of Sentry for Orca is shipped (spec §13.3). The plugin and the MC
    3. only then pushes tag `v<version>` and creates the GitHub release with the `CHANGELOG.md` section;
    4. attaches `release-entry.json`, the output of `orca plugin release-entry .`.
    If npm publish went through but a later step failed, use **Re-run failed jobs**: a full re-run stops at publish, because npm never takes the same version twice.
-5. **Catalog.** Open a PR on the community catalog with the `releases` entry from `release-entry.json`. When `engines.orca` went up, keep the previous `releases` entry.
+5. **Listing.** Nothing to open: the orca.dev directory and the community catalog index the newest `v<version>` tag every 30 minutes. Check https://orca.dev/plugins/frankgraave/orca-sentry within about an hour; it says "Listed" with the version, or what to fix. After a UI change, redraw the listing images first (`npm run shots`, see CONTRIBUTING.md).
 
 ## Smoke test checklist
 
