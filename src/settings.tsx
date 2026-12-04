@@ -98,14 +98,17 @@ function ConnectionCard({ connection }: { connection: ConnectionView }) {
     set(editing, { id: connection.id, mode: 'remove', removal })
   }
   return (
-    <Card title={connection.name} description={connection.org}>
+    <Card>
       <Stack gap="sm">
-        <Row gap="sm" align="center">
+        {/* The status sits beside the name it belongs to. */}
+        <Row justify="between" align="center" gap="sm">
+          <Text weight="semibold">{connection.name}</Text>
           <Badge tone={STATUS_TONE[connection.status]}>{connection.status}</Badge>
-          {connection.status === 'Rejected' ? (
-            <Text tone="danger">Token rejected – replace token</Text>
-          ) : null}
         </Row>
+        <Text muted size="sm">
+          {connection.org}
+        </Text>
+        {connection.status === 'Rejected' ? <Text tone="danger">Token rejected – replace token</Text> : null}
         {mine?.mode === 'remove' ? (
           <RemoveConfirmation connection={connection} removal={mine.removal} />
         ) : mine ? (
