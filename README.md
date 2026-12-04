@@ -50,9 +50,9 @@ Each Orca repo is mapped to the Sentry projects whose issues belong to it. The p
 
 On **Settings → Repos**, every repo shows one state:
 
-- **Mapped (auto)** or **Mapped (manual)**. **Edit projects** to tick other projects or pick another Connection, or **Detect again**.
+- **Mapped (auto)** or **Mapped (manual)**. **Edit projects** (the pencil) to tick other projects or pick another Connection, or **Detect again** (the magnifier).
 - **Suggested**: the remote matches more than one Connection. Confirm one with a click.
-- **Not mapped**: **Map** it by hand. Pick a Connection, then tick its projects.
+- **Not mapped**: **Map** it by hand (the link icon). Pick a Connection, then tick its projects.
 - **Not using Sentry**: the plugin leaves the repo alone until you choose **Use Sentry**.
 
 Repos on SSH or runtime hosts are mapped by hand only: the plugin can't read their git remotes.
