@@ -23,6 +23,31 @@ test('takes the status bar target when it opens and when the worker says one is 
   await view.unmount()
 })
 
+test('a hidden panel leaves the status bar target until the person can see it', async () => {
+  let taken = 0
+  const host = mockHost({
+    requests: {
+      'inbox.get': () => ({ shownRepo: null }),
+      'panel.takeTarget': () => {
+        taken += 1
+        return { target: { screen: 'inbox' } }
+      }
+    }
+  })
+  const view = await mount(panel, { host, visible: false })
+  await view.post('panel.targetPending', {})
+  assert.equal(taken, 0)
+
+  await view.setVisible(true)
+  assert.equal(taken, 1)
+
+  await view.setVisible(false)
+  await view.setVisible(true)
+  assert.equal(taken, 1)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
 test('with no shown repo, the Inbox asks to open a worktree in a repo that uses Sentry', async () => {
   const host = mockHost({
     requests: { 'inbox.get': () => ({ shownRepo: null }), 'panel.takeTarget': () => ({ target: null }) }

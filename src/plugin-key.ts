@@ -5,9 +5,8 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 export function pluginKeyFor(workerFile: string, profilePath: string | undefined): string {
   if (profilePath) {
     const inPlugins = relative(join(profilePath, 'plugins'), workerFile)
-    if (inPlugins && !inPlugins.startsWith('..') && !isAbsolute(inPlugins)) {
-      return inPlugins.split(sep)[0]!
-    }
+    const [key] = inPlugins.split(sep)
+    if (key && key !== '..' && !isAbsolute(inPlugins)) return key
   }
   return 'local.sentry'
 }
