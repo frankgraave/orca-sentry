@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "sentry",
   "name": "Sentry for Orca",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Unofficial plugin, not affiliated with or endorsed by Sentry. Brings Sentry issues into Orca: triage them in a panel, fix them in a worktree, and resolve them when the branch is merged.",
   "repository": "https://github.com/frankgraave/orca-sentry",
   "license": "MIT",
@@ -35,7 +35,7 @@
       }
     ],
     "mcpServers": [
-      { "name": "sentry-for-orca", "command": "npx", "args": ["-y", "@frankgraave/sentry-for-orca-mcp@0.1.0"] }
+      { "name": "sentry-for-orca", "command": "npx", "args": ["-y", "@frankgraave/sentry-for-orca-mcp@0.1.1"] }
     ],
     "commands": [
       { "id": "sentry.openFromStatusBar", "title": "Sentry: Show panel" }
