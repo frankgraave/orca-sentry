@@ -49,6 +49,9 @@ const FILES = {
     }
   }
 }
+`,
+  'src/agent-protocol.ts': `export const PROTOCOL = 1
+export const PLUGIN_VERSION = '0.1.0'
 `
 }
 
@@ -64,6 +67,7 @@ function repo(changelog = CHANGELOG, files: Record<string, string> = FILES) {
   const root = mkdtempSync(join(tmpdir(), 'release-'))
   roots.push(root)
   mkdirSync(join(root, 'proxy'))
+  mkdirSync(join(root, 'src'))
   for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text)
   writeFileSync(join(root, 'CHANGELOG.md'), changelog)
   git(root, 'init', '-q', '-b', 'main')
@@ -77,7 +81,7 @@ function repo(changelog = CHANGELOG, files: Record<string, string> = FILES) {
 }
 const read = (root: string, file: string) => readFileSync(join(root, file), 'utf8')
 
-test('release bumps the manifest, the proxy package and the mcpServers pin, and commits "Release vX.Y.Z" (§13.3)', async () => {
+test('release bumps the manifest, the proxy package, the mcpServers pin and PLUGIN_VERSION, and commits "Release vX.Y.Z" (§13.3)', async () => {
   const root = repo()
   assert.deepEqual(await release(root, '0.2.0'), { ok: true, from: '0.1.0' })
 
@@ -89,6 +93,7 @@ test('release bumps the manifest, the proxy package and the mcpServers pin, and 
     FILES['proxy/package-lock.json'].replace('"version": "0.1.0"', '"version": "0.2.0"').replace('"version": "0.1.0"', '"version": "0.2.0"')
   )
   assert.equal(JSON.parse(read(root, 'proxy/package-lock.json')).packages['node_modules/some-dependency'].version, '0.1.0')
+  assert.equal(read(root, 'src/agent-protocol.ts'), FILES['src/agent-protocol.ts'].replace('0.1.0', '0.2.0'))
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'Release v0.2.0')
   assert.equal(git(root, 'status', '--porcelain'), '')
 })
@@ -105,7 +110,7 @@ test('release refuses a version that is not semver or not newer, a version CHANG
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'start')
 })
 
-test('release refuses when the proxy or the pin has drifted from the manifest (§13.1 one version)', async () => {
+test('release refuses when the proxy, the pin or PLUGIN_VERSION has drifted from the manifest (§13.1 one version)', async () => {
   const drifted = repo(CHANGELOG, { ...FILES, 'proxy/package.json': FILES['proxy/package.json'].replace('0.1.0', '0.0.9') })
   assert.deepEqual(await release(drifted, '0.2.0'), { ok: false, message: 'proxy/package.json is 0.0.9, the manifest 0.1.0' })
   const pinned = repo(CHANGELOG, { ...FILES, 'orca-plugin.json': FILES['orca-plugin.json'].replace('mcp@0.1.0', 'mcp@0.0.9') })
@@ -113,6 +118,8 @@ test('release refuses when the proxy or the pin has drifted from the manifest (�
     ok: false,
     message: "The mcpServers pin isn't @frankgraave/sentry-for-orca-mcp@0.1.0"
   })
+  const constant = repo(CHANGELOG, { ...FILES, 'src/agent-protocol.ts': FILES['src/agent-protocol.ts'].replace('0.1.0', '0.0.9') })
+  assert.deepEqual(await release(constant, '0.2.0'), { ok: false, message: "src/agent-protocol.ts's PLUGIN_VERSION isn't '0.1.0'" })
 })
 
 test('a pre-release counts as newer than the release before it and older than its own release', async () => {

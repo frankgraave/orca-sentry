@@ -17,7 +17,7 @@ How a version of Sentry for Orca is shipped (spec §13.3). The plugin and the MC
    node scripts/release.ts <version>   # e.g. 0.2.0; 0.2.0-rc.1 is a real pre-release, on npm's `next` tag
    ```
 
-   It bumps `orca-plugin.json`, `proxy/package.json`, `proxy/package-lock.json` and the `mcpServers` pin, and commits "Release v<version>". Push, open a PR, merge it to `main`.
+   It bumps `orca-plugin.json`, `proxy/package.json`, `proxy/package-lock.json` and the `mcpServers` pin and `PLUGIN_VERSION` in `src/agent-protocol.ts`, and commits "Release v<version>". Push, open a PR, merge it to `main`.
 
    `0.1.0` is already the version in the repo, so the first release skips this step; its dry run runs on `0.1.0` with **dry run** ticked.
 3. **Smoke test** against the sentry.io test org, with the plugin loaded from `main` (`orca plugin dev load .`). Use the checklist below.
