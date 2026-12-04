@@ -12,9 +12,10 @@ export const DEFAULT_TEMPLATE = `Fix Sentry issue {{shortId}}: {{title}}
 Last seen in {{release}}
 Top in-app frame: {{location}}
 
-This worktree is linked to {{shortId}}. Call the Sentry MCP tool
-get_issue for the stack trace, breadcrumbs and tags; use list_events
-if you need other occurrences.
+This worktree is linked to {{shortId}}. For the stack trace, breadcrumbs
+and tags, call the get_issue tool of the sentry-for-orca MCP server (not
+another Sentry connector); use its list_events tool if you need other
+occurrences.
 
 Find the root cause rather than guarding the symptom. Where practical,
 add a test that fails before your fix. When the cause is outside this

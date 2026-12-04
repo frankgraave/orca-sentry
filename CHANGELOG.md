@@ -2,6 +2,12 @@
 
 Sentry for Orca and its MCP proxy, `@frankgraave/sentry-for-orca-mcp`, share one version (spec §13.1). "Breaking" means a settings or storage migration, or an incompatible change to agent tool names or parameters.
 
+## 0.1.3
+
+- **Fix in worktree:** the default prompt names the `sentry-for-orca` MCP server, so the agent doesn't reach for another Sentry connector. A template you changed keeps your text.
+- **Issue screen:** the file button stands alone under the title; a long path is shortened in the middle, with the whole path in its tooltip. No more "i/n".
+- **Settings → Repos:** Edit projects and Detect again are icon buttons, so a repo's row fits a narrow panel.
+
 ## 0.1.2
 
 - **Listing:** a cover and five screenshots for the orca.dev plugin directory, drawn from made-up demo data with `npm run shots`.
