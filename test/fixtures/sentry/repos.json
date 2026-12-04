@@ -1,0 +1,10 @@
+{
+  "route": "GET /api/0/organizations/{org}/repos/",
+  "status": 200,
+  "headers": {
+    "link": "<https://de.sentry.io/api/0/organizations/orcasen/repos/?&cursor=100:-1:1>; rel=\"previous\"; results=\"false\"; cursor=\"100:-1:1\", <https://de.sentry.io/api/0/organizations/orcasen/repos/?&cursor=100:1:0>; rel=\"next\"; results=\"false\"; cursor=\"100:1:0\"",
+    "x-hits": "0",
+    "x-max-hits": "1000"
+  },
+  "body": []
+}

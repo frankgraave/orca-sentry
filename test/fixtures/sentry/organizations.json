@@ -1,0 +1,34 @@
+{
+  "route": "GET /api/0/organizations/",
+  "status": 200,
+  "headers": {
+    "link": "<https://sentry.io/api/0/organizations/?&cursor=1796335674438:0:1>; rel=\"previous\"; results=\"false\"; cursor=\"1796335674438:0:1\", <https://sentry.io/api/0/organizations/?&cursor=1796335674439:100:0>; rel=\"next\"; results=\"false\"; cursor=\"1796335674439:100:0\""
+  },
+  "body": [
+    {
+      "id": "4512539974631424",
+      "slug": "orcasen",
+      "name": "OrcaSen",
+      "status": {
+        "id": "active",
+        "name": "active"
+      },
+      "dateCreated": "2026-12-03T22:07:54.438868Z",
+      "isEarlyAdopter": false,
+      "require2FA": false,
+      "allowMemberInvite": true,
+      "allowMemberProjectCreation": true,
+      "allowSuperuserAccess": true,
+      "avatar": {
+        "avatarType": "letter_avatar",
+        "avatarUuid": null,
+        "avatarUrl": null
+      },
+      "links": {
+        "organizationUrl": "https://orcasen.sentry.io",
+        "regionUrl": "https://de.sentry.io"
+      },
+      "hasAuthProvider": false
+    }
+  ]
+}
