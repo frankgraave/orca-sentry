@@ -29,6 +29,7 @@ const SHOWN: InboxView = {
     count: '3'
   },
   mine: { rows: [row('9', 'Error: session expired', 'ongoing', 'src/auth.ts', 2, 50)], count: '1' },
+  linked: { rows: [], count: '0', note: null },
   skipped: 1,
   noAccess: false
 }
@@ -75,7 +76,10 @@ const NODE_3: IssueView = {
     { id: '2', kind: 'resolved', text: 'Resolved in verify@0.1.1', at: new Date(Date.now() - 20 * HOUR).toISOString(), by: 'Test User' },
     { id: '1', kind: 'first seen', text: 'First seen', at: new Date(Date.now() - 26 * HOUR).toISOString(), by: null }
   ],
-  source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } }
+  source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } },
+  link: { worktree: { id: 'api-1', name: 'api-1' }, linked: false },
+  linkedHere: false,
+  openWorktree: null
 }
 const PAY_TS = [
   "import { provider } from './provider'",
@@ -103,7 +107,52 @@ export default defineCheck({
     requests: {
       'inbox.get': { ...SHOWN, shownWorktree: null },
       'panel.takeTarget': { target: { screen: 'issue', issueId: NODE_3.id } },
-      'issue.get': { ok: true, issue: { ...NODE_3, source: { kind: 'no worktree', repo: 'api' } } }
+      'issue.get': { ok: true, issue: { ...NODE_3, source: { kind: 'no worktree', repo: 'api' }, link: null } }
+    }
+  },
+  // NODE-3 linked to the shown worktree: the "Linked here" pill and Open api-1 (§7.4).
+  'issue-screen-linked': {
+    requests: {
+      'inbox.get': SHOWN,
+      'panel.takeTarget': { target: { screen: 'issue', issueId: NODE_3.id } },
+      'issue.get': {
+        ok: true,
+        issue: {
+          ...NODE_3,
+          link: { worktree: { id: 'api-1', name: 'api-1' }, linked: true },
+          linkedHere: true,
+          openWorktree: { id: 'api-1', name: 'api-1' }
+        }
+      },
+      'issue.source': { ok: true, lines: PAY_TS.map((text, at) => ({ number: 84 + at, text })) }
+    }
+  },
+  // Detect again found one match that would unlink a Linked issue: it waits for the confirmation (§5.1, §5.3).
+  'settings-repos-unlink-confirmation': {
+    requests: {
+      'panel.takeTarget': { target: { screen: 'settings', tab: 'repos' } },
+      'connections.list': { connections: [{ id: 'c1', name: 'OrcaSen', org: 'orcasen', status: 'OK' }] },
+      'repos.list': {
+        repos: [
+          {
+            projectId: 'api',
+            name: 'api',
+            remoteHost: false,
+            status: 'Mapped (manual)',
+            connection: { id: 'c1', name: 'OrcaSen' },
+            projects: [
+              { id: '1', slug: 'node' },
+              { id: '2', slug: 'node-m4' }
+            ],
+            detected: {
+              kind: 'confirm',
+              candidate: { connection: { id: 'c1', name: 'OrcaSen' }, projects: [{ id: '1', slug: 'node' }] },
+              message: '1 Linked issue in project node-m4 will be unlinked'
+            },
+            lines: []
+          }
+        ]
+      }
     }
   },
   'inbox-filled': { requests: { 'inbox.get': SHOWN } },

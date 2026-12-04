@@ -22,7 +22,8 @@ const INBOX: InboxView = {
   connection: { id: 'c1', name: 'OrcaSen', status: 'OK' },
   updatedAt: Date.parse('2026-12-04T09:00:00Z'),
   inbox: { rows: [row('1'), row('2'), row('3')], count: '3' },
-  mine: { rows: [], count: '0' }
+  mine: { rows: [], count: '0' },
+  linked: { rows: [], count: '0', note: null }
 }
 
 function issueView(id: string, fields: Partial<IssueView> = {}): IssueView {
@@ -57,6 +58,9 @@ function issueView(id: string, fields: Partial<IssueView> = {}): IssueView {
     ],
     activity: [{ id: '5', kind: 'first seen', text: 'First seen', at: '2026-12-03T22:12:34Z', by: null }],
     source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } },
+    link: { worktree: { id: 'api-1', name: 'api-1' }, linked: false },
+    linkedHere: false,
+    openWorktree: null,
     ...fields
   }
 }
@@ -159,14 +163,14 @@ test('Trace lists frames crash first, framework frames behind "Show framework", 
   await view.toggle({ label: 'Show framework' })
   assert.ok(view.find({ type: 'ListItem', label: 'processTicksAndRejections()' }))
 
-  assert.deepEqual(requestsOf(sent, 'issue.source'), [{ file: 'src/checkout/pay.ts', line: 88 }])
+  assert.deepEqual(requestsOf(sent, 'issue.source'), [{ issueId: '1', file: 'src/checkout/pay.ts', line: 88 }])
   const code = String(view.find({ type: 'CodeView' })?.props.code)
   assert.match(code, /88 ▶ line 88/)
   assert.match(code, /87 {3}line 87/)
 
   await view.press({ type: 'ListItem', label: 'handle()' })
-  assert.deepEqual(requestsOf(sent, 'issue.openFile'), [{ file: 'src/server.ts' }])
-  assert.deepEqual(requestsOf(sent, 'issue.source').at(-1), { file: 'src/server.ts', line: 120 })
+  assert.deepEqual(requestsOf(sent, 'issue.openFile'), [{ issueId: '1', file: 'src/server.ts' }])
+  assert.deepEqual(requestsOf(sent, 'issue.source').at(-1), { issueId: '1', file: 'src/server.ts', line: 120 })
   await view.unmount()
 })
 
@@ -235,5 +239,54 @@ test("the status bar's click target opens the Issue screen with no list; an acti
   await view.press({ role: 'button', text: 'Resolve' })
   assert.ok(view.find({ role: 'tab', text: 'Inbox 3' }))
   assert.ok(view.find({ type: 'Callout', label: 'Resolved NODE-7' }))
+  await view.unmount()
+})
+
+test('Link to the shown worktree sends issue.link; once linked, the pill, Open <worktree> and Unlink with Undo show (§7.4)', async () => {
+  let linked = false
+  const linkedView = () =>
+    linked
+      ? { link: { worktree: { id: 'api-1', name: 'api-1' }, linked: true }, linkedHere: true, openWorktree: { id: 'api-1', name: 'api-1' } }
+      : {}
+  const { view, sent } = await openFirst({
+    'issue.get': (input: unknown) => ({ ok: true, issue: issueView((input as { issueId: string }).issueId, linkedView()) }),
+    'issue.link': () => {
+      linked = true
+      return { ok: true }
+    },
+    'issue.unlink': () => {
+      linked = false
+      return { ok: true, feedback: { id: 'f9', message: 'Unlinked from api-1' } }
+    },
+    'issue.openWorktree': { ok: true }
+  })
+  assert.equal(view.find({ type: 'Badge', text: 'Linked here' }), null)
+  assert.equal(view.find({ role: 'button', text: 'Open api-1' }), null)
+  await view.select({ type: 'Tabs', label: 'Details' }, 'info')
+  await view.press({ role: 'button', text: 'Link to api-1' })
+  assert.deepEqual(requestsOf(sent, 'issue.link'), [{ issueId: '1' }])
+
+  assert.equal(view.find({ type: 'Badge', text: 'Linked here' })?.props.tone, 'success')
+  await view.press({ role: 'button', text: 'Open api-1' })
+  assert.deepEqual(requestsOf(sent, 'issue.openWorktree'), [{ worktreeId: 'api-1' }])
+
+  await view.press({ role: 'button', text: 'Unlink from api-1' })
+  assert.ok(view.find({ type: 'Callout', label: 'Unlinked from api-1' }))
+  assert.ok(view.find({ role: 'button', text: 'Undo' }))
+  assert.ok(view.find({ role: 'button', text: 'Link to api-1' }))
+  await view.unmount()
+})
+
+test('on a target repo other than the shown repo, Link is hidden and the solid button opens the linked worktree (§7.4)', async () => {
+  const { view } = await openFirst({
+    'issue.get': {
+      ok: true,
+      issue: issueView('1', { link: null, linkedHere: true, openWorktree: { id: 'web-1', name: 'web-1' } })
+    }
+  })
+  await view.select({ type: 'Tabs', label: 'Details' }, 'info')
+  assert.equal(view.find({ role: 'button', text: /^Link to/ }), null)
+  assert.ok(view.find({ role: 'button', text: 'Open web-1' }))
+  assert.ok(view.find({ type: 'Badge', text: 'Linked here' }))
   await view.unmount()
 })

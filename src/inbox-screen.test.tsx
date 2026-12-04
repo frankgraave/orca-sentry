@@ -30,6 +30,7 @@ function shown(fields: Partial<InboxView> = {}): InboxView {
       count: '3'
     },
     mine: { rows: [], count: '0' },
+    linked: { rows: [], count: '0', note: null },
     ...fields
   }
 }
@@ -139,5 +140,47 @@ test('a new shown repo or poll from the worker shows again (§6.1)', async () =>
   answer = shown()
   await view.post('inbox.changed', {})
   assert.ok(view.find({ text: 'Sentry · api' }))
+  await view.unmount()
+})
+
+test("the Linked tab lists the shown worktree's Linked issues; one Sentry no longer returns says so (§7.3)", async () => {
+  const { host, sent } = stubWorker({
+    'inbox.get': shown({
+      linked: {
+        rows: [
+          { ...row('5', { substatus: 'regressed' }), notFound: false },
+          { ...row('6'), title: 'NODE-6', notFound: true }
+        ],
+        count: '2',
+        note: null
+      }
+    }),
+    'issue.get': { ok: false, message: 'not stubbed' }
+  })
+  const view = await mount(panel, { host })
+  await view.select({ type: 'Tabs', label: 'Queue' }, 'linked')
+  assert.ok(view.find({ role: 'tab', text: 'Linked 2' }))
+  assert.match(view.find({ type: 'ListItem', label: 'Error 5' })!.text, /Regression/)
+  assert.match(view.find({ type: 'ListItem', label: 'NODE-6' })!.text, /Not found in Sentry/)
+  await view.press({ type: 'ListItem', label: 'Error 5' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'issue.get').map(({ input }) => input), [{ issueId: '5' }])
+  await view.unmount()
+})
+
+test('with no shown worktree the Linked tab asks to open one; on a remote host it says Resolve on merge is unavailable (§7.3)', async () => {
+  let { host } = stubWorker({ 'inbox.get': shown({ shownWorktree: null, linked: null }) })
+  let view = await mount(panel, { host })
+  await view.select({ type: 'Tabs', label: 'Queue' }, 'linked')
+  assert.ok(view.find({ text: 'Open a worktree in api' }))
+  await view.unmount()
+
+  ;({ host } = stubWorker({
+    'inbox.get': shown({
+      linked: { rows: [{ ...row('5'), notFound: false }], count: '1', note: "Resolve on merge isn't available for remote-host worktrees in v1" }
+    })
+  }))
+  view = await mount(panel, { host })
+  await view.select({ type: 'Tabs', label: 'Queue' }, 'linked')
+  assert.match(view.find({ type: 'ListItem', label: 'Error 5' })!.text, /Resolve on merge isn't available for remote-host worktrees in v1/)
   await view.unmount()
 })
