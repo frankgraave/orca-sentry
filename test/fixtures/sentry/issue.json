@@ -1,0 +1,704 @@
+{
+  "route": "GET /api/0/organizations/{org}/issues/{id}/",
+  "status": 200,
+  "headers": {},
+  "body": {
+    "id": "165637815",
+    "shareId": null,
+    "shortId": "NODE-3",
+    "title": "Error: Payment provider timeout",
+    "culprit": "charge(src/checkout/pay.ts)",
+    "permalink": "https://orcasen.sentry.io/issues/165637815/",
+    "logger": null,
+    "level": "error",
+    "status": "unresolved",
+    "statusDetails": {},
+    "substatus": "regressed",
+    "isPublic": false,
+    "platform": "node",
+    "project": {
+      "id": "4512539982823504",
+      "name": "node",
+      "slug": "node",
+      "platform": "node"
+    },
+    "type": "error",
+    "metadata": {
+      "value": "Payment provider timeout",
+      "type": "Error",
+      "synthetic": false,
+      "filename": "src/checkout/pay.ts",
+      "function": "charge",
+      "in_app_frame_mix": "mixed",
+      "sdk": {
+        "name": "orca-sentry-verify",
+        "name_normalized": "other"
+      },
+      "initial_priority": 75,
+      "title": null
+    },
+    "numComments": 0,
+    "assignedTo": null,
+    "isBookmarked": false,
+    "isSubscribed": true,
+    "subscriptionDetails": {
+      "reason": "changed_status"
+    },
+    "hasSeen": false,
+    "annotations": [],
+    "issueType": "error",
+    "issueCategory": "error",
+    "priority": "high",
+    "priorityLockedAt": null,
+    "seerFixabilityScore": 0.2084311842918396,
+    "seerAutofixLastTriggered": null,
+    "seerExplorerAutofixLastTriggered": null,
+    "isUnhandled": false,
+    "count": "4",
+    "userCount": 2,
+    "firstSeen": "2026-12-03T22:12:34.493000Z",
+    "lastSeen": "2026-12-03T22:12:34Z",
+    "firstRelease": {
+      "id": 180551810,
+      "version": "verify@0.1.1",
+      "status": "open",
+      "shortVersion": "verify@0.1.1",
+      "versionInfo": {
+        "package": "verify",
+        "version": {
+          "raw": "0.1.1",
+          "major": 0,
+          "minor": 1,
+          "patch": 1,
+          "pre": null,
+          "buildCode": null,
+          "components": 3
+        },
+        "description": "0.1.1",
+        "buildHash": null
+      },
+      "ref": null,
+      "url": null,
+      "dateReleased": null,
+      "dateCreated": "2026-12-03T22:12:34.390000Z",
+      "data": {},
+      "newGroups": 2,
+      "owner": null,
+      "commitCount": 0,
+      "lastCommit": null,
+      "deployCount": 0,
+      "lastDeploy": null,
+      "authors": [],
+      "projects": [
+        {
+          "id": 4512539982823504,
+          "slug": "node",
+          "name": "node",
+          "newGroups": 2,
+          "platform": "node",
+          "platforms": [],
+          "hasHealthData": false
+        }
+      ],
+      "firstEvent": "2026-12-03T22:12:34Z",
+      "lastEvent": "2026-12-03T22:12:34Z",
+      "currentProjectMeta": {},
+      "userAgent": null
+    },
+    "lastRelease": {
+      "id": 180551810,
+      "version": "verify@0.1.1",
+      "status": "open",
+      "shortVersion": "verify@0.1.1",
+      "versionInfo": {
+        "package": "verify",
+        "version": {
+          "raw": "0.1.1",
+          "major": 0,
+          "minor": 1,
+          "patch": 1,
+          "pre": null,
+          "buildCode": null,
+          "components": 3
+        },
+        "description": "0.1.1",
+        "buildHash": null
+      },
+      "ref": null,
+      "url": null,
+      "dateReleased": null,
+      "dateCreated": "2026-12-03T22:12:34.390000Z",
+      "data": {},
+      "newGroups": 2,
+      "owner": null,
+      "commitCount": 0,
+      "lastCommit": null,
+      "deployCount": 0,
+      "lastDeploy": null,
+      "authors": [],
+      "projects": [
+        {
+          "id": 4512539982823504,
+          "slug": "node",
+          "name": "node",
+          "newGroups": 2,
+          "platform": "node",
+          "platforms": [],
+          "hasHealthData": false
+        }
+      ],
+      "firstEvent": "2026-12-03T22:12:34Z",
+      "lastEvent": "2026-12-03T22:12:34Z",
+      "currentProjectMeta": {},
+      "userAgent": null
+    },
+    "tags": [
+      {
+        "key": "environment",
+        "name": "Environment",
+        "totalValues": 4
+      },
+      {
+        "key": "interface_type",
+        "name": "Interface Type",
+        "totalValues": 4
+      },
+      {
+        "key": "level",
+        "name": "Level",
+        "totalValues": 4
+      },
+      {
+        "key": "release",
+        "name": "Release",
+        "totalValues": 4
+      },
+      {
+        "key": "user",
+        "name": "User",
+        "totalValues": 4
+      },
+      {
+        "key": "verify",
+        "name": "Verify",
+        "totalValues": 4
+      }
+    ],
+    "activity": [
+      {
+        "id": "221283512",
+        "commentId": null,
+        "type": "set_unresolved",
+        "user": {
+          "id": "5244445",
+          "name": "Test User",
+          "username": "user@example.com",
+          "email": "user@example.com",
+          "avatarUrl": "https://example.com/avatar.png",
+          "isActive": true,
+          "isSuspended": false,
+          "hasPasswordAuth": true,
+          "isManaged": false,
+          "dateJoined": "2026-01-01T00:00:00Z",
+          "lastLogin": "2026-01-01T00:00:00Z",
+          "has2fa": false,
+          "lastActive": "2026-01-01T00:00:00Z",
+          "isSuperuser": false,
+          "isStaff": false,
+          "emails": [
+            {
+              "id": "5458598",
+              "email": "user@example.com",
+              "is_verified": true
+            }
+          ],
+          "experiments": {},
+          "options": {
+            "theme": "system",
+            "themeVariantDark": "default",
+            "language": "en",
+            "stacktraceOrder": -1,
+            "defaultIssueEvent": "recommended",
+            "timezone": "UTC",
+            "clock24Hours": false,
+            "prefersIssueDetailsStreamlinedUI": null
+          },
+          "flags": {
+            "newsletter_consent_prompt": false
+          },
+          "avatar": {
+            "avatarType": "letter_avatar",
+            "avatarUuid": null,
+            "avatarUrl": null
+          },
+          "identities": []
+        },
+        "sentry_app": null,
+        "data": {
+          "event_id": null
+        },
+        "source": "api",
+        "dateCreated": "2026-12-03T22:13:57.432158Z"
+      },
+      {
+        "id": "221283505",
+        "commentId": null,
+        "type": "set_resolved_in_release",
+        "user": {
+          "id": "5244445",
+          "name": "Test User",
+          "username": "user@example.com",
+          "email": "user@example.com",
+          "avatarUrl": "https://example.com/avatar.png",
+          "isActive": true,
+          "isSuspended": false,
+          "hasPasswordAuth": true,
+          "isManaged": false,
+          "dateJoined": "2026-01-01T00:00:00Z",
+          "lastLogin": "2026-01-01T00:00:00Z",
+          "has2fa": false,
+          "lastActive": "2026-01-01T00:00:00Z",
+          "isSuperuser": false,
+          "isStaff": false,
+          "emails": [
+            {
+              "id": "5458598",
+              "email": "user@example.com",
+              "is_verified": true
+            }
+          ],
+          "experiments": {},
+          "options": {
+            "theme": "system",
+            "themeVariantDark": "default",
+            "language": "en",
+            "stacktraceOrder": -1,
+            "defaultIssueEvent": "recommended",
+            "timezone": "UTC",
+            "clock24Hours": false,
+            "prefersIssueDetailsStreamlinedUI": null
+          },
+          "flags": {
+            "newsletter_consent_prompt": false
+          },
+          "avatar": {
+            "avatarType": "letter_avatar",
+            "avatarUuid": null,
+            "avatarUrl": null
+          },
+          "identities": []
+        },
+        "sentry_app": null,
+        "data": {
+          "commit": null,
+          "version": "verify@0.1.1"
+        },
+        "source": "api",
+        "dateCreated": "2026-12-03T22:13:55.985380Z"
+      },
+      {
+        "id": "221283502",
+        "commentId": null,
+        "type": "set_unresolved",
+        "user": {
+          "id": "5244445",
+          "name": "Test User",
+          "username": "user@example.com",
+          "email": "user@example.com",
+          "avatarUrl": "https://example.com/avatar.png",
+          "isActive": true,
+          "isSuspended": false,
+          "hasPasswordAuth": true,
+          "isManaged": false,
+          "dateJoined": "2026-01-01T00:00:00Z",
+          "lastLogin": "2026-01-01T00:00:00Z",
+          "has2fa": false,
+          "lastActive": "2026-01-01T00:00:00Z",
+          "isSuperuser": false,
+          "isStaff": false,
+          "emails": [
+            {
+              "id": "5458598",
+              "email": "user@example.com",
+              "is_verified": true
+            }
+          ],
+          "experiments": {},
+          "options": {
+            "theme": "system",
+            "themeVariantDark": "default",
+            "language": "en",
+            "stacktraceOrder": -1,
+            "defaultIssueEvent": "recommended",
+            "timezone": "UTC",
+            "clock24Hours": false,
+            "prefersIssueDetailsStreamlinedUI": null
+          },
+          "flags": {
+            "newsletter_consent_prompt": false
+          },
+          "avatar": {
+            "avatarType": "letter_avatar",
+            "avatarUuid": null,
+            "avatarUrl": null
+          },
+          "identities": []
+        },
+        "sentry_app": null,
+        "data": {
+          "event_id": null
+        },
+        "source": "api",
+        "dateCreated": "2026-12-03T22:13:54.937645Z"
+      },
+      {
+        "id": "221283493",
+        "commentId": null,
+        "type": "set_resolved_in_release",
+        "user": {
+          "id": "5244445",
+          "name": "Test User",
+          "username": "user@example.com",
+          "email": "user@example.com",
+          "avatarUrl": "https://example.com/avatar.png",
+          "isActive": true,
+          "isSuspended": false,
+          "hasPasswordAuth": true,
+          "isManaged": false,
+          "dateJoined": "2026-01-01T00:00:00Z",
+          "lastLogin": "2026-01-01T00:00:00Z",
+          "has2fa": false,
+          "lastActive": "2026-01-01T00:00:00Z",
+          "isSuperuser": false,
+          "isStaff": false,
+          "emails": [
+            {
+              "id": "5458598",
+              "email": "user@example.com",
+              "is_verified": true
+            }
+          ],
+          "experiments": {},
+          "options": {
+            "theme": "system",
+            "themeVariantDark": "default",
+            "language": "en",
+            "stacktraceOrder": -1,
+            "defaultIssueEvent": "recommended",
+            "timezone": "UTC",
+            "clock24Hours": false,
+            "prefersIssueDetailsStreamlinedUI": null
+          },
+          "flags": {
+            "newsletter_consent_prompt": false
+          },
+          "avatar": {
+            "avatarType": "letter_avatar",
+            "avatarUuid": null,
+            "avatarUrl": null
+          },
+          "identities": []
+        },
+        "sentry_app": null,
+        "data": {
+          "commit": null,
+          "version": "",
+          "current_release_version": "verify@0.1.1"
+        },
+        "source": "api",
+        "dateCreated": "2026-12-03T22:13:52.690540Z"
+      },
+      {
+        "id": "221283196",
+        "commentId": null,
+        "user": null,
+        "sentry_app": null,
+        "type": "first_seen",
+        "source": "system",
+        "data": {
+          "priority": "high"
+        },
+        "dateCreated": "2026-12-03T22:12:34.508000Z"
+      }
+    ],
+    "seenBy": [],
+    "participants": [
+      {
+        "id": "5244445",
+        "name": "Test User",
+        "username": "user@example.com",
+        "email": "user@example.com",
+        "avatarUrl": "https://example.com/avatar.png",
+        "isActive": true,
+        "isSuspended": false,
+        "hasPasswordAuth": true,
+        "isManaged": false,
+        "dateJoined": "2026-01-01T00:00:00Z",
+        "lastLogin": "2026-01-01T00:00:00Z",
+        "has2fa": false,
+        "lastActive": "2026-01-01T00:00:00Z",
+        "isSuperuser": false,
+        "isStaff": false,
+        "emails": [
+          {
+            "id": "5458598",
+            "email": "user@example.com",
+            "is_verified": true
+          }
+        ],
+        "experiments": {},
+        "options": {
+          "theme": "system",
+          "themeVariantDark": "default",
+          "language": "en",
+          "stacktraceOrder": -1,
+          "defaultIssueEvent": "recommended",
+          "timezone": "UTC",
+          "clock24Hours": false,
+          "prefersIssueDetailsStreamlinedUI": null
+        },
+        "flags": {
+          "newsletter_consent_prompt": false
+        },
+        "avatar": {
+          "avatarType": "letter_avatar",
+          "avatarUuid": null,
+          "avatarUrl": null
+        },
+        "identities": [],
+        "type": "user"
+      }
+    ],
+    "userReportCount": 0,
+    "stats": {
+      "24h": [
+        [
+          1796295600,
+          0
+        ],
+        [
+          1796299200,
+          0
+        ],
+        [
+          1796302800,
+          0
+        ],
+        [
+          1796306400,
+          0
+        ],
+        [
+          1796310000,
+          0
+        ],
+        [
+          1796313600,
+          0
+        ],
+        [
+          1796317200,
+          0
+        ],
+        [
+          1796320800,
+          0
+        ],
+        [
+          1796324400,
+          0
+        ],
+        [
+          1796328000,
+          0
+        ],
+        [
+          1796331600,
+          0
+        ],
+        [
+          1796335200,
+          4
+        ],
+        [
+          1796338800,
+          0
+        ],
+        [
+          1796342400,
+          0
+        ],
+        [
+          1796346000,
+          0
+        ],
+        [
+          1796349600,
+          0
+        ],
+        [
+          1796353200,
+          0
+        ],
+        [
+          1796356800,
+          0
+        ],
+        [
+          1796360400,
+          0
+        ],
+        [
+          1796364000,
+          0
+        ],
+        [
+          1796367600,
+          0
+        ],
+        [
+          1796371200,
+          0
+        ],
+        [
+          1796374800,
+          0
+        ],
+        [
+          1796378400,
+          0
+        ],
+        [
+          1796382000,
+          0
+        ]
+      ],
+      "30d": [
+        [
+          1793750400,
+          0
+        ],
+        [
+          1793836800,
+          0
+        ],
+        [
+          1793923200,
+          0
+        ],
+        [
+          1794009600,
+          0
+        ],
+        [
+          1794096000,
+          0
+        ],
+        [
+          1794182400,
+          0
+        ],
+        [
+          1794268800,
+          0
+        ],
+        [
+          1794355200,
+          0
+        ],
+        [
+          1794441600,
+          0
+        ],
+        [
+          1794528000,
+          0
+        ],
+        [
+          1794614400,
+          0
+        ],
+        [
+          1794700800,
+          0
+        ],
+        [
+          1794787200,
+          0
+        ],
+        [
+          1794873600,
+          0
+        ],
+        [
+          1794960000,
+          0
+        ],
+        [
+          1795046400,
+          0
+        ],
+        [
+          1795132800,
+          0
+        ],
+        [
+          1795219200,
+          0
+        ],
+        [
+          1795305600,
+          0
+        ],
+        [
+          1795392000,
+          0
+        ],
+        [
+          1795478400,
+          0
+        ],
+        [
+          1795564800,
+          0
+        ],
+        [
+          1795651200,
+          0
+        ],
+        [
+          1795737600,
+          0
+        ],
+        [
+          1795824000,
+          0
+        ],
+        [
+          1795910400,
+          0
+        ],
+        [
+          1795996800,
+          0
+        ],
+        [
+          1796083200,
+          0
+        ],
+        [
+          1796169600,
+          0
+        ],
+        [
+          1796256000,
+          4
+        ],
+        [
+          1796342400,
+          0
+        ]
+      ]
+    }
+  }
+}

@@ -4,7 +4,8 @@
 //   SENTRY_URL=https://sentry.io SENTRY_TOKEN=… npm run record-fixtures
 //
 // SENTRY_ORG picks the org when the token reaches several. It records the first page of each
-// endpoint, and Sentry's project repo links for the org's first project only. Fixtures are
+// endpoint, Sentry's project repo links for the org's first project only, and the detail and
+// recommended event of one Sentry issue. Fixtures are
 // committed to a public repo, so people (names, usernames, emails, avatars, login dates and
 // timezone) and the token are scrubbed before writing.
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -79,6 +80,20 @@ export async function recordFixtures({ baseUrl, token, org, outDir }: RecordOpti
     sort: 'date',
     limit: '100'
   })
+  // The detail and event of one Sentry issue, a regressed one when there is one (for its
+  // set_regression activity): the Issue screen's shapes (§6.3, §7.4).
+  const listed = fixtures.issues.body as { id: string; substatus?: string }[]
+  const issue = listed.find((i) => i.substatus === 'regressed') ?? listed[0]
+  if (issue) {
+    const inIssue = { ...inOrg, id: issue.id }
+    fixtures.issue = await get(region, 'GET /api/0/organizations/{org}/issues/{id}/', inIssue)
+    const recommended = 'GET /api/0/organizations/{org}/issues/{id}/events/recommended/'
+    // Where the server has no recommended event, the latest stands in, served at the same route.
+    fixtures.event = await get(region, recommended, inIssue).catch(async () => ({
+      ...(await get(region, 'GET /api/0/organizations/{org}/issues/{id}/events/latest/', inIssue)),
+      route: recommended
+    }))
+  }
 
   await mkdir(outDir, { recursive: true })
   for (const [name, fixture] of Object.entries(fixtures)) {

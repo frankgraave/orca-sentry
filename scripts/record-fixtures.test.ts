@@ -55,15 +55,28 @@ test('records each endpoint from sentry.io and the org region, with people and t
     region.set('GET /api/0/organizations/{org}/code-mappings/', [{ id: '3', projectId: '11', repoId: '7' }])
     region.set('GET /api/0/organizations/{org}/projects/', [{ id: '11', slug: 'api' }])
     region.set('GET /api/0/projects/{org}/{proj}/repo/', [{ repositoryId: '7', repoName: 'acme/api' }])
-    region.set('GET /api/0/organizations/{org}/issues/', [{ id: '5', shortId: 'API-1', assignedTo: PERSON }], {
-      status: 200,
-      headers: { 'X-Hits': '1' }
+    region.set(
+      'GET /api/0/organizations/{org}/issues/',
+      [
+        { id: '5', shortId: 'API-1', substatus: 'new', assignedTo: PERSON },
+        { id: '6', shortId: 'API-2', substatus: 'regressed' }
+      ],
+      { status: 200, headers: { 'X-Hits': '2' } }
+    )
+    region.set('GET /api/0/organizations/{org}/issues/{id}/', {
+      id: '6',
+      activity: [{ id: '90', type: 'set_regression', user: PERSON }]
     })
+    // No recommended event on this server: the latest is recorded instead (§6.3).
+    region.set('GET /api/0/organizations/{org}/issues/{id}/events/recommended/', { detail: 'Not found' }, { status: 404 })
+    region.set('GET /api/0/organizations/{org}/issues/{id}/events/latest/', { eventID: 'abc', entries: [] })
 
     await recordFixtures({ baseUrl: sentry.url, token: TOKEN, outDir: out })
 
     assert.deepEqual((await readdir(out)).sort(), [
       'code-mappings.json',
+      'event.json',
+      'issue.json',
       'issues.json',
       'organization.json',
       'organizations.json',
@@ -91,12 +104,19 @@ test('records each endpoint from sentry.io and the org region, with people and t
     const issues = JSON.parse(await readFile(join(out, 'issues.json'), 'utf8'))
     assert.equal(issues.route, 'GET /api/0/organizations/{org}/issues/')
     assert.deepEqual(issues.body[0].assignedTo, SCRUBBED_PERSON)
-    assert.deepEqual(region.requests.at(-1)?.query, {
+    assert.deepEqual(region.requests.find((r) => r.path.endsWith('/issues/'))?.query, {
       project: '-1',
       query: 'is:unresolved',
       sort: 'date',
       limit: '100'
     })
+    // The detail and event of a regressed Sentry issue: the Issue screen's shapes (§6.3, §7.4).
+    const issue = JSON.parse(await readFile(join(out, 'issue.json'), 'utf8'))
+    assert.equal(issue.route, 'GET /api/0/organizations/{org}/issues/{id}/')
+    assert.deepEqual(issue.body.activity[0].user, SCRUBBED_PERSON)
+    const event = JSON.parse(await readFile(join(out, 'event.json'), 'utf8'))
+    assert.equal(event.route, 'GET /api/0/organizations/{org}/issues/{id}/events/recommended/')
+    assert.equal(event.body.eventID, 'abc')
     const projectRepo = JSON.parse(await readFile(join(out, 'project-repo.json'), 'utf8'))
     assert.equal(projectRepo.route, 'GET /api/0/projects/{org}/{proj}/repo/')
 
@@ -117,7 +137,10 @@ test('records each endpoint from sentry.io and the org region, with people and t
         '/api/0/organizations/acme/code-mappings/',
         '/api/0/organizations/acme/projects/',
         '/api/0/projects/acme/api/repo/',
-        '/api/0/organizations/acme/issues/'
+        '/api/0/organizations/acme/issues/',
+        '/api/0/organizations/acme/issues/6/',
+        '/api/0/organizations/acme/issues/6/events/recommended/',
+        '/api/0/organizations/acme/issues/6/events/latest/'
       ]
     )
     for (const request of [...sentry.requests, ...region.requests]) {
