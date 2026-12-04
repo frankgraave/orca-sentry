@@ -5,7 +5,7 @@
 /** The version the handshake compares; a mismatch refuses every tool (§10.6). */
 export const PROTOCOL = 1
 /** The plugin's version, as orca-plugin.json and proxy/package.json give it (§13.1). */
-export const PLUGIN_VERSION = '0.1.1'
+export const PLUGIN_VERSION = '0.1.2'
 
 /** How the proxy picked this worker (§10.1 Finding the worker), for `sentry_status`. */
 export type Picked = 'knows this worktree' | 'the only one' | 'the most recently started'
