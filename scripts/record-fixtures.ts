@@ -3,14 +3,16 @@
 //
 //   SENTRY_URL=https://sentry.io SENTRY_TOKEN=… npm run record-fixtures
 //
-// SENTRY_ORG picks the org when the token reaches several. Fixtures are committed to a public
-// repo, so people (names, usernames, emails, avatars) and the token are scrubbed before writing.
+// SENTRY_ORG picks the org when the token reaches several. It records the first page of each
+// endpoint, and Sentry's project repo links for the org's first project only. Fixtures are
+// committed to a public repo, so people (names, usernames, emails, avatars, login dates and
+// timezone) and the token are scrubbed before writing.
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export type RecordOptions = {
-  /** Where account-level calls go, e.g. `https://sentry.io`. */
+  /** Where the calls that aren't org-scoped go, e.g. `https://sentry.io`. */
   baseUrl: string
   token: string
   /** The org slug; needed only when the token reaches several orgs. */
@@ -30,7 +32,11 @@ export type Fixture = {
 const KEPT_HEADERS = ['link', 'x-hits', 'x-max-hits']
 
 export async function recordFixtures({ baseUrl, token, org, outDir }: RecordOptions): Promise<void> {
-  const get = async (base: string, route: string, path: string): Promise<Fixture> => {
+  /** Fetches `route` (`GET /path/` with `{org}` / `{proj}` segments) with those segments filled in. */
+  const get = async (base: string, route: string, values: Record<string, string> = {}): Promise<Fixture> => {
+    const path = route
+      .slice('GET '.length)
+      .replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(values[name] ?? ''))
     const response = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } })
     if (!response.ok) throw new Error(`${route} (${path}) answered ${response.status}`)
     const headers: Record<string, string> = {}
@@ -38,35 +44,26 @@ export async function recordFixtures({ baseUrl, token, org, outDir }: RecordOpti
       const value = response.headers.get(name)
       if (value !== null) headers[name] = value
     }
-    return { route, status: response.status, headers, body: scrub(await response.json(), token) }
+    return { route, status: response.status, headers, body: scrub(await response.json(), token, false) }
   }
 
   const fixtures: Record<string, Fixture> = {}
-  fixtures.root = await get(baseUrl, 'GET /api/0/', '/api/0/')
-  fixtures.organizations = await get(baseUrl, 'GET /api/0/organizations/', '/api/0/organizations/')
+  fixtures.root = await get(baseUrl, 'GET /api/0/')
+  fixtures.organizations = await get(baseUrl, 'GET /api/0/organizations/')
 
   const chosen = pickOrg(fixtures.organizations.body as Org[], org)
   const region = chosen.links.regionUrl
-  const slug = encodeURIComponent(chosen.slug)
-  fixtures.organization = await get(region, 'GET /api/0/organizations/{org}/', `/api/0/organizations/${slug}/`)
-  fixtures.repos = await get(region, 'GET /api/0/organizations/{org}/repos/', `/api/0/organizations/${slug}/repos/`)
-  fixtures['code-mappings'] = await get(
-    region,
-    'GET /api/0/organizations/{org}/code-mappings/',
-    `/api/0/organizations/${slug}/code-mappings/`
-  )
-  fixtures.projects = await get(
-    region,
-    'GET /api/0/organizations/{org}/projects/',
-    `/api/0/organizations/${slug}/projects/`
-  )
+  const inOrg = { org: chosen.slug }
+  fixtures.organization = await get(region, 'GET /api/0/organizations/{org}/', inOrg)
+  fixtures.repos = await get(region, 'GET /api/0/organizations/{org}/repos/', inOrg)
+  fixtures['code-mappings'] = await get(region, 'GET /api/0/organizations/{org}/code-mappings/', inOrg)
+  fixtures.projects = await get(region, 'GET /api/0/organizations/{org}/projects/', inOrg)
   const [project] = fixtures.projects.body as { slug: string }[]
-  if (!project) throw new Error(`${chosen.slug} has no projects to record a project repo link from`)
-  fixtures['project-repo'] = await get(
-    region,
-    'GET /api/0/projects/{org}/{proj}/repo/',
-    `/api/0/projects/${slug}/${encodeURIComponent(project.slug)}/repo/`
-  )
+  if (!project) throw new Error(`${chosen.slug} has no projects to record Sentry's project repos from`)
+  fixtures['project-repo'] = await get(region, 'GET /api/0/projects/{org}/{proj}/repo/', {
+    ...inOrg,
+    proj: project.slug
+  })
 
   await mkdir(outDir, { recursive: true })
   for (const [name, fixture] of Object.entries(fixtures)) {
@@ -91,25 +88,31 @@ function pickOrg(orgs: Org[], slug: string | undefined): Org {
 }
 
 const EMAIL = /[^\s@"<>]+@[^\s@"<>]+\.[a-z]{2,}/gi
-const PERSON_FIELDS: Record<string, unknown> = {
+const SCRUBBED_DATE = '2026-01-01T00:00:00Z'
+/** A person's fields and what they become; `timezone` also anywhere inside the person. */
+const PERSON_FIELDS: Record<string, string> = {
   name: 'Test User',
   username: 'user@example.com',
-  avatarUrl: 'https://example.com/avatar.png'
+  avatarUrl: 'https://example.com/avatar.png',
+  dateJoined: SCRUBBED_DATE,
+  lastLogin: SCRUBBED_DATE,
+  lastActive: SCRUBBED_DATE
 }
 
 /** Replaces people's details and the token, keeping every value's place and type. */
-function scrub(value: unknown, token: string): unknown {
+function scrub(value: unknown, token: string, inPerson: boolean): unknown {
   if (typeof value === 'string') {
     return value.split(token).join('<token>').replace(EMAIL, 'user@example.com')
   }
-  if (Array.isArray(value)) return value.map((item) => scrub(item, token))
+  if (Array.isArray(value)) return value.map((item) => scrub(item, token, inPerson))
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
   const isPerson = 'email' in record || 'username' in record
   const out: Record<string, unknown> = {}
   for (const [key, field] of Object.entries(record)) {
-    out[key] =
-      isPerson && key in PERSON_FIELDS && typeof field === 'string' ? PERSON_FIELDS[key] : scrub(field, token)
+    if (typeof field === 'string' && isPerson && key in PERSON_FIELDS) out[key] = PERSON_FIELDS[key]
+    else if (typeof field === 'string' && (isPerson || inPerson) && key === 'timezone') out[key] = 'UTC'
+    else out[key] = scrub(field, token, isPerson || inPerson)
   }
   return out
 }

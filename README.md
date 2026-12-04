@@ -33,9 +33,10 @@ Tests talk to a fake Sentry server (`test/fake-sentry/fake-sentry.ts`, spec §12
 sentry.io. `startFakeSentry()` starts it on a free localhost port. Every route it knows answers
 its recorded fixture from `test/fixtures/sentry/`, with `links.regionUrl` and the `Link` paging
 URLs pointing back at the fake, so region calls and pagination reach it too. A test changes what a
-route answers with `set(route, body)`, queues one-off failures (429 with
-`X-Sentry-Rate-Limit-Reset`, 5xx, 401, 403, 400 with a body) with `fail(route, response)`, and
-reads what was sent from `requests`.
+route answers with `set(route, body)`; its own routes win over the fixtures. Bodies it sets are
+sent as given, so a scripted org list names its own `links.regionUrl`. `fail(route, response)`
+queues one-off answers (429 with `X-Sentry-Rate-Limit-Reset`, 5xx, 401, 403, 400 with a body),
+and `requests` holds what was sent.
 
 The fixtures are recorded from a dedicated sentry.io test org by hand, never in CI:
 
@@ -44,9 +45,10 @@ read -rs 'SENTRY_TOKEN?Token: ' && SENTRY_URL=https://sentry.io SENTRY_TOKEN=$SE
 ```
 
 The token needs `org:read`, `project:read`, `event:read` and `event:write`; set `SENTRY_ORG` when
-it reaches several orgs. The script rewrites every fixture file. People's names, usernames,
-emails and avatars, and the token, are scrubbed before writing, but read the diff before
-committing: it also shows API drift.
+it reaches several orgs. The script rewrites every fixture file, recording the first page of each
+endpoint and Sentry's project repos for the org's first project. People's names, usernames,
+emails, avatars, login dates and timezone, and the token, are scrubbed before writing, but read
+the diff before committing: it also shows API drift.
 
 ## Credits
 

@@ -22,10 +22,10 @@
       "isSuspended": false,
       "hasPasswordAuth": true,
       "isManaged": false,
-      "dateJoined": "2026-12-03T22:07:53.110670Z",
-      "lastLogin": "2026-12-03T22:07:53.193551Z",
+      "dateJoined": "2026-01-01T00:00:00Z",
+      "lastLogin": "2026-01-01T00:00:00Z",
       "has2fa": false,
-      "lastActive": "2026-12-04T08:44:20.036459Z",
+      "lastActive": "2026-01-01T00:00:00Z",
       "isSuperuser": false,
       "isStaff": false,
       "emails": [
@@ -42,7 +42,7 @@
         "language": "en",
         "stacktraceOrder": -1,
         "defaultIssueEvent": "recommended",
-        "timezone": "Europe/Amsterdam",
+        "timezone": "UTC",
         "clock24Hours": false,
         "prefersIssueDetailsStreamlinedUI": null
       },

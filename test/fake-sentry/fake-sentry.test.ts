@@ -52,6 +52,20 @@ test('serves the recorded fixtures by default, with region and paging URLs point
   }
 })
 
+test("a test's own route wins over a recorded fixture's broader route", async () => {
+  const sentry = await startFakeSentry()
+  try {
+    sentry.set('GET /api/0/organizations/acme/', { slug: 'acme' })
+
+    const acme = await (await fetch(`${sentry.url}/api/0/organizations/acme/`)).json()
+    assert.deepEqual(acme, { slug: 'acme' })
+    const other = await (await fetch(`${sentry.url}/api/0/organizations/orcasen/`)).json()
+    assert.equal(other.slug, 'orcasen')
+  } finally {
+    await sentry.close()
+  }
+})
+
 test('a scripted failure answers the next request, then the route answers as before', async () => {
   const sentry = await startFakeSentry()
   try {

@@ -14,7 +14,11 @@ const PERSON = {
   email: 'ada@example.org',
   emails: [{ id: '1', email: 'ada@example.org', is_verified: true }],
   avatarUrl: 'https://gravatar.com/avatar/abc123',
-  avatar: { avatarType: 'letter_avatar', avatarUuid: null }
+  avatar: { avatarType: 'letter_avatar', avatarUuid: null },
+  dateJoined: '2026-12-03T22:07:53.110670Z',
+  lastLogin: '2026-12-03T22:07:53.193551Z',
+  lastActive: '2026-12-04T08:44:20.036459Z',
+  options: { language: 'en', timezone: 'Europe/Amsterdam' }
 }
 const SCRUBBED_PERSON = {
   id: '42',
@@ -23,7 +27,11 @@ const SCRUBBED_PERSON = {
   email: 'user@example.com',
   emails: [{ id: '1', email: 'user@example.com', is_verified: true }],
   avatarUrl: 'https://example.com/avatar.png',
-  avatar: { avatarType: 'letter_avatar', avatarUuid: null }
+  avatar: { avatarType: 'letter_avatar', avatarUuid: null },
+  dateJoined: '2026-01-01T00:00:00Z',
+  lastLogin: '2026-01-01T00:00:00Z',
+  lastActive: '2026-01-01T00:00:00Z',
+  options: { language: 'en', timezone: 'UTC' }
 }
 
 test('records each endpoint from sentry.io and the org region, with people and the token scrubbed', async () => {

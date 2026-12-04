@@ -27,7 +27,9 @@ export type FakeSentry = {
   readonly url: string
   /** Every request the server received, in order. */
   readonly requests: readonly LoggedRequest[]
-  /** What the route answers from now on, with status 200 unless given. */
+  /** What the route answers from now on, with status 200 unless given. A route a test sets wins
+   *  over every recorded fixture; among a test's own routes, the one set last wins. The body is
+   *  sent as given: a scripted org list names its own `links.regionUrl`. */
   set(route: Route, body: unknown, response?: Omit<FakeResponse, 'body'>): void
   /** Queues a one-off answer: the route's next request gets it, then the route answers as
    *  before. Queued failures answer in order. */
@@ -41,7 +43,8 @@ const NOT_FOUND: FakeResponse = {
 }
 
 export async function startFakeSentry(): Promise<FakeSentry> {
-  const routes = new Map<Route, FakeResponse>()
+  const fixtures = new Map<Route, FakeResponse>()
+  const scripted = new Map<Route, FakeResponse>()
   const failures = new Map<Route, FakeResponse[]>()
   const requests: LoggedRequest[] = []
 
@@ -60,21 +63,26 @@ export async function startFakeSentry(): Promise<FakeSentry> {
     })
     const method = request.method ?? 'GET'
     const failure = takeFailure(failures, method, url.pathname)
-    send(response, failure ?? find(routes, method, url.pathname) ?? NOT_FOUND)
+    const answer =
+      failure ??
+      findRoute([...scripted].reverse(), method, url.pathname) ??
+      findRoute([...fixtures], method, url.pathname)
+    send(response, answer ?? NOT_FOUND)
   }
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
   const url = `http://127.0.0.1:${port}`
   for (const fixture of loadFixtures()) {
-    routes.set(fixture.route as Route, pointedAt(fixture, url))
+    fixtures.set(fixture.route as Route, fixtureResponse(fixture, url))
   }
 
   return {
     url,
     requests,
     set(route, body, response = { status: 200 }) {
-      routes.set(route, { ...response, body })
+      scripted.delete(route)
+      scripted.set(route, { ...response, body })
     },
     fail(route, response) {
       failures.set(route, [...(failures.get(route) ?? []), response])
@@ -96,7 +104,7 @@ function loadFixtures(): Fixture[] {
 const SENTRY_ORIGIN = /https:\/\/([a-z0-9-]+\.)*sentry\.io/g
 
 /** The fixture's response with `regionUrl` values and paging links pointing at the fake. */
-function pointedAt({ status, headers, body }: Fixture, url: string): FakeResponse {
+function fixtureResponse({ status, headers, body }: Fixture, url: string): FakeResponse {
   const pointedHeaders: Record<string, string> = {}
   for (const [name, value] of Object.entries(headers)) {
     pointedHeaders[name] = value.replace(SENTRY_ORIGIN, url)
@@ -115,8 +123,8 @@ function withRegionUrl(value: unknown, url: string): unknown {
   )
 }
 
-function find(
-  routes: ReadonlyMap<Route, FakeResponse>,
+function findRoute(
+  routes: readonly (readonly [Route, FakeResponse])[],
   method: string,
   path: string
 ): FakeResponse | undefined {
