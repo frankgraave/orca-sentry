@@ -121,10 +121,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # No `registry-url`: setup-node would write an .npmrc with a token placeholder, which npm
+      # then uses instead of trusted publishing's OIDC, and the publish answers 404.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
 
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install -g npm@^11.5.1
