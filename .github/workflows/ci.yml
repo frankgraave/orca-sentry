@@ -33,7 +33,9 @@ jobs:
           curl -fsSL -o "$deb" "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/orca-ide_${ORCA_VERSION}_amd64.deb"
           echo "${ORCA_DEB_SHA256}  $deb" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/orca" "$RUNNER_TEMP/bin"
-          dpkg-deb --fsys-tarfile "$deb" | tar -x -C "$RUNNER_TEMP/orca" ./opt/Orca/resources/app.asar.unpacked
+          # The CLI resolves its packages from resources/node_modules, next to app.asar.unpacked.
+          dpkg-deb --fsys-tarfile "$deb" | tar -x -C "$RUNNER_TEMP/orca" \
+            ./opt/Orca/resources/app.asar.unpacked ./opt/Orca/resources/node_modules
           rm "$deb"
           cat > "$RUNNER_TEMP/bin/orca" <<EOF
           #!/bin/sh
