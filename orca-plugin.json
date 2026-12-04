@@ -8,6 +8,14 @@
   "repository": "https://github.com/frankgraave/orca-sentry",
   "license": "MIT",
   "icon": "assets/icon.png",
+  "cover": { "path": "assets/cover.png", "alt": "Sentry for Orca: the Sentry panel's Inbox beside the plugin's name and tagline" },
+  "screenshots": [
+    { "path": "assets/screenshots/inbox.png", "alt": "The Sentry panel's Inbox: new, regressed and escalating Sentry issues of the shown repo", "caption": "The shown repo's Inbox" },
+    { "path": "assets/screenshots/issue.png", "alt": "The Issue screen: a regressed Sentry issue with its stats, actions, stack trace and source", "caption": "The Issue screen" },
+    { "path": "assets/screenshots/fix.png", "alt": "Fix in worktree: the worktree name, the agent and the prompt built from the Sentry issue", "caption": "Fix in worktree" },
+    { "path": "assets/screenshots/on-merge.png", "alt": "An On-merge banner above the Inbox: two Sentry issues resolved in the next release, one skipped", "caption": "Resolved on merge, with Undo" },
+    { "path": "assets/screenshots/repos.png", "alt": "Settings → Repos: repos mapped to Sentry projects, each with its On-merge action", "caption": "Repo mapping and On-merge action" }
+  ],
   "engines": {
     "orca": ">=1.4.276"
   },

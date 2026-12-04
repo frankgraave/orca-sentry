@@ -34,6 +34,17 @@ CI runs validate, the proxy's tests, test and check on every pull request (`.git
 
 `RELEASING.md` has the steps, the smoke-test checklist and the listing policy: `node scripts/release.ts <version>` bumps every version and commits, and the hand-started Release workflow (`.github/workflows/release.yml`) checks, publishes the proxy to npm, then tags and creates the GitHub release with its `CHANGELOG.md` section.
 
+## Listing images
+
+The orca.dev directory's cover and screenshots (`assets/cover.png`, `assets/screenshots/`, listed in `orca-plugin.json`) are drawn from the `listing-*` scenarios' made-up demo data (`src/listing-scenarios.ts`). Redraw them after a UI change, on macOS with Orca running:
+
+```sh
+npm run shots                  # minimize Orca's window when it asks, for the panel shots
+npm run shots -- --layout-only # only the layouts (scripts/shots/*.html), from the last panel shots
+```
+
+`src/listing-images.test.ts` checks the sizes the directory takes.
+
 ## Fake Sentry and fixtures
 
 Tests talk to a fake Sentry server (`test/fake-sentry/fake-sentry.ts`, spec §12.1) instead of

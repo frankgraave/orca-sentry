@@ -4,7 +4,7 @@ Brings Sentry errors into [Orca](https://orca.dev): triage Sentry issues in a pa
 
 **Unofficial:** not affiliated with or endorsed by Sentry.
 
-<!-- Screenshot: the Inbox (#82) -->
+![The Sentry panel's Inbox](assets/screenshots/inbox.png)
 
 - **For people:** a Sentry panel in Orca's right sidebar with the shown repo's Inbox, and an Issue screen with the stack trace, breadcrumbs and activity. Resolve, Archive, Take and Skip, each with Undo.
 - **For agents:** a `sentry-for-orca` MCP server, so Claude Code, Codex and other agents in a worktree can read Sentry issues, link them and comment.
@@ -57,7 +57,7 @@ On **Settings → Repos**, every repo shows one state:
 
 Repos on SSH or runtime hosts are mapped by hand only: the plugin can't read their git remotes.
 
-<!-- Screenshot: Settings → Repos (#82) -->
+![Settings → Repos](assets/screenshots/repos.png)
 
 ## Use it
 
@@ -78,7 +78,7 @@ Inbox and Mine refresh every minute, Linked every 2 minutes; the refresh icon re
 
 ### The Issue screen
 
-<!-- Screenshot: the Issue screen (#82) -->
+![The Issue screen](assets/screenshots/issue.png)
 
 Open a Sentry issue to see its events, users, last release and, for a Regression, the release it came back in. Its tabs:
 
@@ -91,7 +91,7 @@ Open a Sentry issue to see its events, users, last release and, for a Regression
 
 ### Fix in worktree
 
-<!-- Screenshot: Fix in worktree (#82) -->
+![Fix in worktree](assets/screenshots/fix.png)
 
 **Fix in worktree** opens a short form: the worktree name (`sentry/<shortid>-<slug>`), the agent (Claude Code, Codex or No agent) and the prompt, built from the Sentry issue and editable for this run. Creating it makes the worktree, starts the agent with the prompt, and links the Sentry issue to the worktree. From then on the button reads **Open <worktree>**.
 
@@ -105,7 +105,7 @@ If a Linked issue comes back after it was resolved, the status bar shows **`<SHO
 
 ### On-merge action
 
-<!-- Screenshot: an On-merge banner (#82) -->
+![An On-merge banner](assets/screenshots/on-merge.png)
 
 Every 10 minutes the plugin fetches each repo's git remote and checks whether a worktree's branch has been merged into the remote's default branch. Squash merges count. When it has, the repo's On-merge action decides what happens to the worktree's unresolved Linked issues; each Sentry issue it resolves gets a comment naming the branch and commit.
 

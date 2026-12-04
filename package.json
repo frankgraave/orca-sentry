@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
     "record-fixtures": "node scripts/record-fixtures.ts",
-    "release": "node scripts/release.ts"
+    "release": "node scripts/release.ts",
+    "shots": "node scripts/shots.ts"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
