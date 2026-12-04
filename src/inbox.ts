@@ -7,9 +7,9 @@ import type { createSentryClient } from './sentry-client'
 import { nextCursor } from './sentry-api'
 import type { createSkips, Skip } from './skips'
 
-export const INBOX_QUERY = 'is:unresolved is:unassigned substatus:[new,regressed,escalating]'
-export const MINE_QUERY = 'is:unresolved assigned:me'
-export const ALL_QUERY = 'is:unresolved'
+const INBOX_QUERY = 'is:unresolved is:unassigned substatus:[new,regressed,escalating]'
+const MINE_QUERY = 'is:unresolved assigned:me'
+const ALL_QUERY = 'is:unresolved'
 /** A skipped project is retried every 30 min (§6.5). */
 const SKIPPED_RETRY_MS = 30 * 60_000
 
@@ -49,8 +49,10 @@ const toRow = (issue: SentryIssue): IssueRow => ({
   lastSeen: issue.lastSeen
 })
 
-/** "12", or "100+" when Sentry has more than one page (§6.6). */
+/** A tab's count: the rows shown, or "100+" when Sentry has more than one page (§6.6). */
 const countOf = (shown: number, hits: number) => (hits > 100 ? '100+' : String(shown))
+/** The All tab's count: Sentry's `X-Hits`, or "100+" (§7.3). */
+const hitsCount = (hits: number) => (hits > 100 ? '100+' : String(hits))
 
 type Deps = {
   client: ReturnType<typeof createSentryClient>
@@ -66,6 +68,7 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
   /** Sentry projects that answered 403, per Connection, with when they were last tried (§6.5). */
   const skippedProjects = new Map<string, number>()
   const skippedKey = (connectionId: string, projectId: string) => `${connectionId}:${projectId}`
+  const isProjectSkipped = (connectionId: string, projectId: string) => skippedProjects.has(skippedKey(connectionId, projectId))
 
   async function list(connection: Connection, query: string, projectIds: string[], background: boolean, cursor?: string) {
     return client.get<SentryIssue[]>(
@@ -100,30 +103,34 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
     background: boolean
   ): Promise<{ queue: Queue; covered: string[] } | null> {
     if (projectIds.length === 0) return { queue: { issues: [], hits: 0 }, covered: [] }
-    const whole = await list(connection, INBOX_QUERY, projectIds, background)
-    if (whole.kind === 'ok') return { queue: { issues: whole.body, hits: hitsOf(whole.headers, whole.body) }, covered: projectIds }
-    if (whole.kind !== 'status' || whole.status !== 403) return null
-    return pollEach(connection, projectIds, background)
+    const allProjects = await list(connection, INBOX_QUERY, projectIds, background)
+    if (allProjects.kind === 'ok') {
+      return { queue: { issues: allProjects.body, hits: hitsOf(allProjects.headers, allProjects.body) }, covered: projectIds }
+    }
+    if (allProjects.kind !== 'status' || allProjects.status !== 403) return null
+    return pollEach(connection, projectIds, background, false)
   }
 
-  /** One Inbox request per project; a 403 marks the project skipped, any other failure fails the poll. */
+  /** One Inbox request per project; a 403 marks the project skipped. Any other failure fails the
+   *  poll, except while `retrying` skipped projects: those just stay skipped. */
   async function pollEach(
     connection: Connection,
     projectIds: string[],
-    background: boolean
+    background: boolean,
+    retrying: boolean
   ): Promise<{ queue: Queue; covered: string[] } | null> {
     const queue: Queue = { issues: [], hits: 0 }
     const covered: string[] = []
     for (const id of projectIds) {
-      const one = await list(connection, INBOX_QUERY, [id], background)
-      if (one.kind === 'ok') {
+      const project = await list(connection, INBOX_QUERY, [id], background)
+      if (project.kind === 'ok') {
         skippedProjects.delete(skippedKey(connection.id, id))
-        queue.issues.push(...one.body)
-        queue.hits += hitsOf(one.headers, one.body)
+        queue.issues.push(...project.body)
+        queue.hits += hitsOf(project.headers, project.body)
         covered.push(id)
-      } else if (one.kind === 'status' && one.status === 403) {
+      } else if (project.kind === 'status' && project.status === 403) {
         skippedProjects.set(skippedKey(connection.id, id), Date.now())
-      } else {
+      } else if (!retrying) {
         return null
       }
     }
@@ -166,8 +173,7 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
 
     const inbox = await pollProjects(connection, accessible, background)
     if (!inbox) return
-    const retried = await pollEach(connection, retries, background)
-    if (!retried) return
+    const retried = (await pollEach(connection, retries, background, true))!
     inbox.queue.issues.push(...retried.queue.issues)
     inbox.queue.hits += retried.queue.hits
     inbox.covered.push(...retried.covered)
@@ -194,13 +200,14 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       return polling
     },
 
-    /** Makes the next poll retry skipped projects: on token replace and Repo mapping edits (§6.5). */
-    retrySkipped(): void {
+    /** Polls now, retrying skipped projects: on token replace and Repo mapping edits (§6.5). */
+    retrySkipped(): Promise<void> {
       for (const key of skippedProjects.keys()) skippedProjects.set(key, 0)
+      return this.poll()
     },
 
     /** Whether a Sentry project is skipped after a 403, for the Repos line (§6.5). */
-    isSkipped: (connectionId: string, projectId: string) => skippedProjects.has(skippedKey(connectionId, projectId)),
+    isSkipped: isProjectSkipped,
 
     /** The Inbox count for the status bar (§6.7 signal 4); null with no shown repo. */
     async statusCount(): Promise<string | null> {
@@ -216,22 +223,22 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
         return { shownRepo: shownRepo(), connection: null, updatedAt: null, inbox: null, mine: null, skipped: 0, noAccess: false }
       }
       const { repo, mapping, connection } = shown
-      const fresh = cache?.projectId === repo.projectId && cache.connectionId === connection.id ? cache : null
+      const cached = cache?.projectId === repo.projectId && cache.connectionId === connection.id ? cache : null
       const active = (await skips.active()).filter(
         (s) => s.connectionId === connection.id && mapping.projectIds.includes(s.projectId)
       )
       const skippedIds = new Set(active.map((s) => s.issueId))
-      const inboxIssues = fresh ? fresh.inbox.issues.filter((i) => !skippedIds.has(String(i.id))).sort(byPriority) : []
+      const inboxIssues = cached ? cached.inbox.issues.filter((i) => !skippedIds.has(String(i.id))).sort(byPriority) : []
       return {
         shownRepo: repo,
         connection: { id: connection.id, name: connection.name, status: connection.status },
-        updatedAt: fresh?.at ?? null,
-        inbox: fresh ? { rows: inboxIssues.map(toRow), count: countOf(inboxIssues.length, fresh.inbox.hits) } : null,
-        mine: fresh
-          ? { rows: [...fresh.mine.issues].sort(byPriority).map(toRow), count: countOf(fresh.mine.issues.length, fresh.mine.hits) }
+        updatedAt: cached?.at ?? null,
+        inbox: cached ? { rows: inboxIssues.map(toRow), count: countOf(inboxIssues.length, cached.inbox.hits) } : null,
+        mine: cached
+          ? { rows: [...cached.mine.issues].sort(byPriority).map(toRow), count: countOf(cached.mine.issues.length, cached.mine.hits) }
           : null,
-        skipped: fresh ? fresh.inbox.issues.filter((i) => skippedIds.has(String(i.id))).length : 0,
-        noAccess: mapping.projectIds.every((id) => skippedProjects.has(skippedKey(connection.id, id)))
+        skipped: cached ? cached.inbox.issues.filter((i) => skippedIds.has(String(i.id))).length : 0,
+        noAccess: mapping.projectIds.length > 0 && mapping.projectIds.every((id) => isProjectSkipped(connection.id, id))
       }
     },
 
@@ -241,27 +248,32 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       const shown = await shownMapping()
       if (!shown) return { ok: false, message: 'Open a worktree in a repo that uses Sentry' }
       const { mapping, connection } = shown
-      const projectIds = mapping.projectIds.filter((id) => !skippedProjects.has(skippedKey(connection.id, id)))
+      const projectIds = mapping.projectIds.filter((id) => !isProjectSkipped(connection.id, id))
       if (projectIds.length === 0) return { ok: false, message: "No access to this repo's Sentry projects" }
       const result = await list(connection, ALL_QUERY, projectIds, false, cursor)
+      if (result.kind === 'status' && result.status === 429) {
+        // A 429 on a panel request says how long to wait (§6.5).
+        const seconds = Math.max(1, Math.ceil((client.waitUntil(connection) - Date.now()) / 1000))
+        return { ok: false, message: `Sentry asks to wait ${seconds} s before loading more` }
+      }
       if (result.kind !== 'ok') {
         // A panel call never waits, so this is a status or no answer.
         const reason = result.kind === 'status' ? `Sentry answered ${result.status}` : result.kind === 'unreachable' ? result.reason : ''
-        return { ok: false, message: `Couldn't load the issues: ${reason}` }
+        return { ok: false, message: `Couldn't load the Sentry issues: ${reason}` }
       }
       return {
         ok: true,
         rows: result.body.map(toRow),
         // All counts Sentry's X-Hits, not the rows loaded so far (§7.3).
-        count: countOf(hitsOf(result.headers, result.body), hitsOf(result.headers, result.body)),
+        count: hitsCount(hitsOf(result.headers, result.body)),
         cursor: nextCursor(result.headers.get('link'))
       }
     },
 
-    /** Skips an Inbox issue of the shown repo (§7.3). */
+    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). */
     async skip(issueId: string): Promise<{ ok: true } | { ok: false; message: string }> {
       const issue = cache?.inbox.issues.find((i) => String(i.id) === issueId)
-      if (!cache || !issue) return { ok: false, message: 'This issue is no longer in the Inbox' }
+      if (!cache || !issue) return { ok: false, message: 'This Sentry issue is no longer in the Inbox' }
       await skips.add({
         connectionId: cache.connectionId,
         issueId,

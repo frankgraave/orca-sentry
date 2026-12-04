@@ -60,3 +60,4 @@ test('each Connection silent for 10 min gets a token check; a 401 makes only tha
   assert.equal(checks().length, 2)
   await worker.deactivate()
 })
+

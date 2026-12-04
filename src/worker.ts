@@ -27,10 +27,12 @@ let stop: (() => void) | undefined
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const connections = createConnections(orca)
   const repos = createRepoMapping(orca, connections.load)
-  /** Automatic mapping for unmapped repos (§5.1), then the panel lists them again. */
+  /** Automatic mapping for unmapped repos (§5.1), then the panel lists them again; a focused repo
+   *  that just got mapped becomes the shown repo (§6.1). */
   const scanRepos = async () => {
     await repos.scan()
     orca.panels.post('repos.changed', {})
+    await focus.recheck()
   }
   /** Signal 1 (§6.7): a Connection is Rejected. */
   let tokenRejected = false
@@ -77,22 +79,20 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     loadConnections: connections.load,
     mappingOf: repos.mappingOf,
     shownRepo: () => focus.shown.repo,
-    onChanged: async () => {
-      await countAgain()
-      orca.panels.post('inbox.changed', {})
-    }
+    onChanged: () => showInbox()
   })
-  const countAgain = async () => {
+  /** Redraws the status bar count and tells the panel the Inbox changed. */
+  const showInbox = async () => {
     count = (await inbox.statusCount()) ?? '–'
     await drawStatusBar()
+    orca.panels.post('inbox.changed', {})
   }
   const focus = createFocus(
     orca,
     async (projectId) => (await repos.mappingOf(projectId)) !== undefined,
     // A new shown repo is polled at once (§6.2); its count shows `–` until a poll answers.
     async () => {
-      await countAgain()
-      orca.panels.post('inbox.changed', {})
+      await showInbox()
       await inbox.poll()
     }
   )
@@ -146,8 +146,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       const result = await change(input)
       if (result.ok) {
         orca.panels.post('repos.changed', {})
-        inbox.retrySkipped()
-        void inbox.poll()
+        // The shown repo may have lost its Repo mapping (§6.1).
+        await focus.recheck()
+        void inbox.retrySkipped()
       }
       return result
     }
@@ -216,8 +217,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         if (result.ok) {
           // A new token starts clean: no waits, and skipped projects are retried (§4.3, §6.5).
           client.reset(id)
-          inbox.retrySkipped()
-          void inbox.poll()
+          void inbox.retrySkipped()
         }
         return result
       })
@@ -233,6 +233,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       // The Connection goes first, so a scan running meanwhile can't map a repo to it again (§4.4).
       const result = await connections.remove(id)
       await repos.removeConnection(id)
+      // The shown repo may have lost its Repo mapping with it (§6.1).
+      await focus.recheck()
       // Repos a removed suggestion leaves Not mapped get scanned again (§5.1).
       void scanRepos()
       return result
@@ -260,6 +262,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   await drawStatusBar()
   await repos.forgetRemovedRepos()
   void scanRepos()
+  // The first poll runs at start (§6.2); it has work once a mapped repo has focus.
+  void inbox.poll()
 }
 
 export function deactivate(): void {

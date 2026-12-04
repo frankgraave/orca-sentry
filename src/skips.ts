@@ -3,7 +3,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 
 const STORAGE_KEY = 'skips'
 /** A Skip ends 24 h after it was made (§7.3 trigger 1). */
-export const SKIP_MS = 24 * 60 * 60 * 1000
+const SKIP_MS = 24 * 60 * 60 * 1000
 
 /** A stored Skip (§2.1). */
 export type Skip = { connectionId: string; issueId: string; projectId: string; skippedAt: number; substatus: string }
@@ -29,7 +29,8 @@ export function createSkips(orca: OrcaWorkerApi) {
 
   return {
     /** The Skips still running; ended ones (trigger 1) are deleted on the way. */
-    async active(now = Date.now()): Promise<Skip[]> {
+    async active(): Promise<Skip[]> {
+      const now = Date.now()
       const all = await load()
       const expired = Object.entries(all).filter(([, skip]) => now - skip.skippedAt >= SKIP_MS)
       if (expired.length > 0) {

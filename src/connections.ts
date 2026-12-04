@@ -51,7 +51,20 @@ function reasonOf(result: Exclude<SentryResult<unknown>, { kind: 'ok' }>): strin
 export function createConnections(orca: OrcaWorkerApi) {
   const load = async (): Promise<Connection[]> =>
     ((await orca.storage.get(STORAGE_KEY)) as Connection[] | null) ?? []
-  const save = (connections: Connection[]) => orca.storage.set(STORAGE_KEY, connections)
+
+  let writing: Promise<unknown> = Promise.resolve()
+  /** Load-change-save under one queue, so a background status change can't overwrite an edit.
+   *  `next` returns the new list, or undefined to leave it; the result says whether it saved. */
+  function change(next: (connections: Connection[]) => Connection[] | undefined): Promise<boolean> {
+    const run = async () => {
+      const changed = next(await load())
+      if (changed) await orca.storage.set(STORAGE_KEY, changed)
+      return changed !== undefined
+    }
+    const done = writing.then(run, run)
+    writing = done.catch(() => undefined)
+    return done
+  }
 
   /** The orgs the token reaches (§4.1 step 2). */
   async function listOrgs(token: string): Promise<{ ok: true; orgs: SentryOrg[] } | Refusal> {
@@ -145,7 +158,7 @@ export function createConnections(orca: OrcaWorkerApi) {
       }
       const failed = await storeToken(connection.id, token)
       if (failed) return failed
-      await save([...(await load()), connection])
+      await change((all) => [...all, connection])
       return { ok: true, id: connection.id }
     },
 
@@ -163,34 +176,36 @@ export function createConnections(orca: OrcaWorkerApi) {
 
       const failed = await storeToken(id, token)
       if (failed) return failed
+      const saved = await change((all) =>
+        all.some((c) => c.id === id)
+          ? all.map((c) => (c.id === id ? { ...c, userId: scopes.userId, status: 'OK' as const } : c))
+          : undefined
+      )
       // The Connection may have been removed while Sentry answered; then its token goes too (§4.4).
-      if (!(await load()).some((c) => c.id === id)) {
+      if (!saved) {
         await orca.secrets.delete(tokenKey(id))
         return refuse(REMOVED)
       }
-      await save(
-        (await load()).map((c) => (c.id === id ? { ...c, userId: scopes.userId, status: 'OK' as const } : c))
-      )
       return { ok: true }
     },
 
     /** Records a Connection's status after a call (§4.2); false when it didn't change. */
-    async setStatus(id: string, status: ConnectionStatus): Promise<boolean> {
-      const all = await load()
-      const connection = all.find((c) => c.id === id)
-      if (!connection || connection.status === status) return false
-      await save(all.map((c) => (c.id === id ? { ...c, status } : c)))
-      return true
+    setStatus(id: string, status: ConnectionStatus): Promise<boolean> {
+      return change((all) => {
+        const connection = all.find((c) => c.id === id)
+        if (!connection || connection.status === status) return undefined
+        return all.map((c) => (c.id === id ? { ...c, status } : c))
+      })
     },
 
     /** Renames the Connection; the name can't be empty. */
     async rename(id: string, name: string): Promise<{ ok: true } | Refusal> {
       const trimmed = name.trim()
       if (!trimmed) return refuse('A Connection needs a name')
-      const all = await load()
-      if (!all.some((c) => c.id === id)) return refuse(REMOVED)
-      await save(all.map((c) => (c.id === id ? { ...c, name: trimmed } : c)))
-      return { ok: true }
+      const saved = await change((all) =>
+        all.some((c) => c.id === id) ? all.map((c) => (c.id === id ? { ...c, name: trimmed } : c)) : undefined
+      )
+      return saved ? { ok: true } : refuse(REMOVED)
     },
 
     /** What removing the Connection deletes, for the confirmation (§4.4). Repo mappings, Linked
@@ -202,7 +217,7 @@ export function createConnections(orca: OrcaWorkerApi) {
     /** Deletes the Connection and its token (§4.4). Nothing changes in Sentry. */
     async remove(id: string): Promise<{ ok: true }> {
       await orca.secrets.delete(tokenKey(id))
-      await save((await load()).filter((c) => c.id !== id))
+      await change((all) => all.filter((c) => c.id !== id))
       return { ok: true }
     }
   }

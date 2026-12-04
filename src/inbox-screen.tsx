@@ -3,6 +3,7 @@
 import {
   atom,
   Button,
+  Callout,
   EmptyState,
   Heading,
   IconButton,
@@ -30,7 +31,8 @@ import './protocol'
 /** What the worker last said the Inbox shows; undefined until it answers. */
 const inboxView = atom<InboxView | undefined>(undefined)
 /** The tab on show. */
-const queue = atom<'inbox' | 'mine' | 'all'>('inbox')
+type Queue = 'inbox' | 'mine' | 'all'
+const queue = atom<Queue>('inbox')
 /** The All tab, fetched when it opens, for the repo it was fetched for (§6.3). */
 type AllTab =
   | { projectId: string; loading: true; rows: IssueRow[]; count?: string; cursor: string | null }
@@ -191,7 +193,7 @@ function Body({
   const all = read(allTab)
   const allCount = all?.projectId === projectId && all.count ? ` ${all.count}` : ''
   const open = (tab: string) => {
-    set(queue, tab as 'inbox' | 'mine' | 'all')
+    set(queue, tab as Queue)
     if (tab === 'all' && read(allTab)?.projectId !== projectId) void loadAll(projectId, false)
   }
   return (
@@ -229,7 +231,8 @@ function AllIssues({ projectId }: { projectId: string }) {
   }
   return (
     <Stack gap="sm">
-      {!all.loading && all.error ? <Text tone="danger">{all.error}</Text> : null}
+      {/* A 429 says how long to wait (§6.5). */}
+      {!all.loading && all.error ? <Callout tone="warning" title={all.error} /> : null}
       <Issues label="All" rows={all.rows} empty={{ title: 'No unresolved issues' }} />
       {all.cursor ? (
         <Button variant="outline" disabled={all.loading} onPress={() => void loadAll(projectId, true)}>

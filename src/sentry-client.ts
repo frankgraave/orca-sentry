@@ -12,7 +12,7 @@ const TOKEN_CHECK_MS = 10 * 60_000
 const DEFAULT_RATE_LIMIT_MS = 60_000
 
 /** A call's outcome; `waiting` when a background call was held back (Rejected, 429 or backoff). */
-export type CallResult<T> = SentryResponse<T> | { kind: 'waiting' }
+type CallResult<T> = SentryResponse<T> | { kind: 'waiting' }
 
 type Health = { waitUntil: number; backoffUntil: number; failures: number; lastSentAt: number }
 
@@ -21,29 +21,33 @@ export function createSentryClient(
   setStatus: (id: string, status: ConnectionStatus) => Promise<boolean>,
   onStatusChanged: () => void
 ) {
-  const health = new Map<string, Health>()
+  const byConnection = new Map<string, Health>()
   // Silence counts from worker start, so a start doesn't check every token at once.
   const startedAt = Date.now()
   const healthOf = (id: string): Health => {
-    let found = health.get(id)
-    if (!found) health.set(id, (found = { waitUntil: 0, backoffUntil: 0, failures: 0, lastSentAt: startedAt }))
+    let found = byConnection.get(id)
+    if (!found) byConnection.set(id, (found = { waitUntil: 0, backoffUntil: 0, failures: 0, lastSentAt: startedAt }))
     return found
   }
 
-  async function record(connection: Connection, status: ConnectionStatus): Promise<void> {
+  async function changeStatus(connection: Connection, status: ConnectionStatus): Promise<void> {
     if (await setStatus(connection.id, status)) onStatusChanged()
   }
 
   return {
     /** Whether background jobs for the Connection must wait: Rejected, a 429, or backoff (§6.5). */
-    blocked(connection: Connection, now = Date.now()): boolean {
-      const h = healthOf(connection.id)
-      return connection.status === 'Rejected' || now < h.waitUntil || now < h.backoffUntil
+    blocked(connection: Connection): boolean {
+      const now = Date.now()
+      const health = healthOf(connection.id)
+      return connection.status === 'Rejected' || now < health.waitUntil || now < health.backoffUntil
     },
+
+    /** When a 429 wait for the Connection ends (ms), for the wait time a panel shows (§6.5). */
+    waitUntil: (connection: Connection) => healthOf(connection.id).waitUntil,
 
     /** Forgets a Connection's waits, e.g. after its token is replaced (§4.3). */
     reset(id: string): void {
-      health.delete(id)
+      byConnection.delete(id)
     },
 
     /** GETs `<org path>` on the Connection's region URL. A background call waits while the
@@ -59,23 +63,25 @@ export function createSentryClient(
       if (!token) return { kind: 'unreachable', reason: 'no token' }
       const search = new URLSearchParams(query).toString()
       const url = `${connection.apiBaseUrl}/api/0/${path}${search ? `?${search}` : ''}`
-      const h = healthOf(connection.id)
-      h.lastSentAt = Date.now()
+      const health = healthOf(connection.id)
+      health.lastSentAt = Date.now()
       const result = await getWithHeaders<T>(url, token)
 
       if (result.kind === 'ok') {
-        h.failures = 0
-        h.backoffUntil = 0
-        if (connection.status === 'Unreachable') await record(connection, 'OK')
+        health.failures = 0
+        health.backoffUntil = 0
+        if (connection.status === 'Unreachable') await changeStatus(connection, 'OK')
       } else if (result.kind === 'unreachable' || result.status >= 500) {
-        h.backoffUntil = Date.now() + BACKOFF_MS[Math.min(h.failures, BACKOFF_MS.length - 1)]!
-        h.failures += 1
-        if (connection.status === 'OK') await record(connection, 'Unreachable')
+        health.backoffUntil = Date.now() + BACKOFF_MS[Math.min(health.failures, BACKOFF_MS.length - 1)]!
+        health.failures += 1
+        if (connection.status === 'OK') await changeStatus(connection, 'Unreachable')
       } else if (result.status === 429) {
         const reset = Number(result.headers.get('X-Sentry-Rate-Limit-Reset'))
-        h.waitUntil = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + DEFAULT_RATE_LIMIT_MS
+        // A 429 starts or extends the wait, never shortens it (§6.5).
+        const until = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Date.now() + DEFAULT_RATE_LIMIT_MS
+        health.waitUntil = Math.max(health.waitUntil, until)
       } else if (result.status === 401 || (result.status === 403 && path === `organizations/${connection.orgSlug}/`)) {
-        await record(connection, 'Rejected')
+        await changeStatus(connection, 'Rejected')
       }
       return result
     },

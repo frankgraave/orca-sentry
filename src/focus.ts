@@ -4,7 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 
 type Workspace = { id: string; name: string; projectId?: string | null; hostId: string | null }
 
-export type Shown = {
+type Shown = {
   repo: { projectId: string; name: string } | null
   worktree: { id: string; name: string; hostId: string } | null
 }
@@ -36,18 +36,23 @@ export function createFocus(
     }
   }
 
+  /** Makes the focused workspace's repo the shown repo when it has a Repo mapping. */
+  async function showFocused(): Promise<boolean> {
+    if (!focusedId) return false
+    const workspace = await workspaceOf(focusedId)
+    const projectId = workspace?.projectId
+    if (!workspace || !projectId || !(await isMapped(projectId))) return false
+    const changed = shown.repo?.projectId !== projectId
+    if (changed) shown.repo = { projectId, name: await repoName(projectId) }
+    shown.worktree = { id: workspace.id, name: workspace.name, hostId: workspace.hostId ?? 'local' }
+    return changed
+  }
+
   async function focused(workspaceId: string | undefined): Promise<void> {
     // The event also fires when the focused workspace's terminals change (§6.1).
     if (workspaceId === focusedId) return
     focusedId = workspaceId
-    if (!workspaceId) return
-    const workspace = await workspaceOf(workspaceId)
-    const projectId = workspace?.projectId
-    if (!workspace || !projectId || !(await isMapped(projectId))) return
-    const changed = shown.repo?.projectId !== projectId
-    if (changed) shown.repo = { projectId, name: await repoName(projectId) }
-    shown.worktree = { id: workspace.id, name: workspace.name, hostId: workspace.hostId ?? 'local' }
-    if (changed) await onShownRepoChanged()
+    if (await showFocused()) await onShownRepoChanged()
   }
 
   orca.events.on('workspace.changed', ({ context }) => focused(context?.workspaceId))
@@ -56,5 +61,18 @@ export function createFocus(
     if (shown.worktree?.id === workspaceId) shown.worktree = null
   })
 
-  return { shown }
+  return {
+    shown,
+    /** After Repo mappings or Connections change: the focused repo shows once it is mapped, and a
+     *  shown repo that lost its Repo mapping is no longer shown (§6.1). */
+    async recheck(): Promise<void> {
+      let changed = await showFocused()
+      if (!changed && shown.repo && !(await isMapped(shown.repo.projectId))) {
+        shown.repo = null
+        shown.worktree = null
+        changed = true
+      }
+      if (changed) await onShownRepoChanged()
+    }
+  }
 }

@@ -432,3 +432,67 @@ test('switching the shown repo ends no Skip: only a poll covering its project do
   assert.equal(view.skipped, 1)
   await worker.deactivate()
 })
+
+test('a shown repo marked Not using Sentry is no longer shown; the status bar goes back to – (§6.1, §6.7)', async () => {
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200, headers: { 'X-Hits': '1' } })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  const { host, worker } = await start()
+  assert.equal(lastStatusBar(host)?.text, '1')
+
+  assert.deepEqual(await worker.request('repos.markNotUsingSentry', { projectId: 'api' }), { ok: true })
+  assert.equal((await worker.request('inbox.get')).shownRepo, null)
+  assert.equal(lastStatusBar(host)?.text, '–')
+  await worker.deactivate()
+})
+
+test('a focused repo that gets a Repo mapping becomes the shown repo and is polled (§6.1)', async () => {
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200, headers: { 'X-Hits': '1' } })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  const { worker } = await start({ storage: { repos: {} } })
+  assert.equal((await worker.request('inbox.get')).shownRepo, null)
+
+  await worker.request('repos.map', { projectId: 'api', connectionId: 'c1', projectIds: [NODE] })
+  const view = await worker.request('inbox.get')
+  assert.equal(view.shownRepo?.name, 'api')
+  assert.deepEqual(view.inbox?.rows.map((row) => row.id), ['1'])
+  await worker.deactivate()
+})
+
+test('a skipped project whose retry fails with a 5xx stays skipped; the rest of the round still counts (§6.5)', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-04T09:00:00Z') })
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200, headers: { 'X-Hits': '1' } })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  sentry.set(`${ISSUES}?project=${NODE_M4}`, { detail: 'You do not have permission' }, { status: 403 })
+  const { worker } = await start({ projectIds: [NODE, NODE_M4] })
+  const firstUpdate = (await worker.request('inbox.get')).updatedAt
+
+  sentry.set(`${ISSUES}?project=${NODE_M4}`, { detail: 'boom' }, { status: 502 })
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1'), issue('2')], { status: 200, headers: { 'X-Hits': '2' } })
+  mock.timers.tick(60_000)
+  await settle()
+  const view = await worker.request('inbox.refresh')
+  assert.deepEqual(view.inbox?.rows.map((row) => row.id).sort(), ['1', '2'])
+  assert.notEqual(view.updatedAt, firstUpdate)
+  assert.equal(view.noAccess, false)
+  await worker.deactivate()
+})
+
+test('a 429 on the All tab says how long to wait, and never shortens the wait (§6.5)', async () => {
+  const now = Date.parse('2026-12-04T09:00:00Z')
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now })
+  sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [], { status: 200 })
+  sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
+  sentry.set(`${ISSUES}?query=is:unresolved`, { detail: 'slow down' }, {
+    status: 429,
+    headers: { 'X-Sentry-Rate-Limit-Reset': String((now + 90_000) / 1000) }
+  })
+  const { worker } = await start()
+  assert.deepEqual(await worker.request('inbox.all', {}), { ok: false, message: 'Sentry asks to wait 90 s before loading more' })
+
+  sentry.set(`${ISSUES}?query=is:unresolved`, { detail: 'slow down' }, {
+    status: 429,
+    headers: { 'X-Sentry-Rate-Limit-Reset': String((now + 30_000) / 1000) }
+  })
+  assert.deepEqual(await worker.request('inbox.all', {}), { ok: false, message: 'Sentry asks to wait 90 s before loading more' })
+  await worker.deactivate()
+})

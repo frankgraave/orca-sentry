@@ -34,7 +34,7 @@ declare module 'orca' {
   /** One Connection a repo could be mapped under, with the projects that matched. */
   type RepoCandidate = { connection: { id: string; name: string }; projects: SentryProjectView[] }
 
-  /** One issue row of the Inbox screen (§7.3). `file` has no line yet (#63). */
+  /** One Sentry issue's row on the Inbox screen (§7.3). `file` has no line yet (#63). */
   type IssueRow = {
     id: string
     shortId: string
@@ -56,7 +56,7 @@ declare module 'orca' {
     updatedAt: number | null
     inbox: IssueQueue | null
     mine: IssueQueue | null
-    /** Inbox issues hidden by a Skip, for "N skipped · bring back" (§7.3). */
+    /** Sentry issues in the Inbox hidden by a Skip, for "N skipped · bring back" (§7.3). */
     skipped: number
     /** Every mapped project answered 403 (§6.5). */
     noAccess: boolean
@@ -113,13 +113,13 @@ declare module 'orca' {
     'inbox.get': { output: InboxView }
     /** The refresh icon: polls now, through waits, retrying skipped projects (§6.2, §6.5). */
     'inbox.refresh': { output: InboxView }
-    /** One page of the All tab: unresolved issues of the shown repo, last seen first (§6.3, §6.6).
+    /** One page of the All tab: the shown repo's unresolved Sentry issues, last seen first (§6.3, §6.6).
      *  `cursor` is the next page's, null on the last page. */
     'inbox.all': {
       input: { cursor?: string }
       output: { ok: true; rows: IssueRow[]; count: string; cursor: string | null } | Refused
     }
-    /** Skips an Inbox issue for 24 h (§7.3). */
+    /** Skips a Sentry issue in the Inbox for 24 h (§7.3). */
     'inbox.skip': { input: { issueId: string }; output: { ok: true } | Refused }
     /** "bring back": ends the Skips hiding issues of the shown repo's Inbox (§7.3). */
     'inbox.bringBack': { output: { ok: true } }
