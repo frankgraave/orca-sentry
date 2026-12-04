@@ -29,8 +29,12 @@
         "text": "–",
         "icon": "bug",
         "tone": "neutral",
-        "tooltip": "Sentry: open a worktree in a repo that uses Sentry"
+        "tooltip": "Sentry: open a worktree in a repo that uses Sentry",
+        "command": "sentry.openFromStatusBar"
       }
+    ],
+    "commands": [
+      { "id": "sentry.openFromStatusBar", "title": "Sentry: Show panel" }
     ],
     "events": [
       { "on": "workspace.changed" },
