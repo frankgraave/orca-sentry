@@ -1,0 +1,126 @@
+// The worker as worker tests start it (spec §12.2): against the fake Sentry, with the repo `api`
+// mapped under Connection c1 and focused on worktree api-1.
+import { mock } from 'node:test'
+import { afterEach, assert, beforeEach, mockHost, mountWorker } from 'orca/testing'
+import * as main from '../src/worker'
+import { startFakeSentry, type FakeSentry } from './fake-sentry/fake-sentry'
+
+/** The recorded org's Sentry projects (test/fixtures/sentry/projects.json). */
+export const NODE = '4512539982823504'
+export const NODE_M4 = '4512542308237392'
+
+/** The fake Sentry of the running test; `useFakeSentry` starts one per test. */
+export let sentry: FakeSentry
+/** The workers the running test started, deactivated after it even when an assertion failed, so
+ *  their 60 s timer can't keep the test file running. */
+const started: { deactivate(): unknown }[] = []
+
+/** Starts a fake Sentry before each test and points the worker at it; resets fake timers after. */
+export function useFakeSentry(): void {
+  beforeEach(async () => {
+    sentry = await startFakeSentry()
+    process.env.ORCA_SENTRY_TEST_BASE_URL = sentry.url
+  })
+  afterEach(async () => {
+    for (const worker of started.splice(0)) await worker.deactivate()
+    delete process.env.ORCA_SENTRY_TEST_BASE_URL
+    mock.timers.reset()
+    await sentry.close()
+  })
+}
+
+/** A Sentry issue as the list returns it, with the fields the Inbox reads. */
+export function issue(id: string, fields: Record<string, unknown> = {}) {
+  return {
+    id,
+    shortId: `NODE-${id}`,
+    title: `Error ${id}`,
+    culprit: `run(src/${id}.ts)`,
+    substatus: 'new',
+    priority: 'medium',
+    count: '1',
+    lastSeen: '2026-12-03T10:00:00Z',
+    metadata: { filename: `src/${id}.ts` },
+    project: { id: NODE, slug: 'node' },
+    ...fields
+  }
+}
+
+/** A stored Connection on the fake Sentry; c1 is the one the repo `api` is mapped under. */
+export const connection = (fields: Record<string, unknown> = {}) => ({
+  id: 'c1',
+  name: 'OrcaSen',
+  apiBaseUrl: sentry.url,
+  orgSlug: 'orcasen',
+  orgId: '4512539974631424',
+  userId: '5244445',
+  status: 'OK',
+  ...fields
+})
+
+export type StartOptions = {
+  projectIds?: string[]
+  storage?: Record<string, unknown>
+  secrets?: Record<string, string>
+  /** Where worktree api-1 is on disk, and its host. */
+  worktree?: { path?: string; hostId?: string }
+}
+
+/** A worker with the repo `api` mapped to `projectIds` under Connection c1, focused on worktree api-1. */
+export async function startWorker(options: StartOptions = {}) {
+  const host = mockHost({
+    results: {
+      'editor.open': { opened: true },
+      'project.list': {
+        projects: [
+          { id: 'api', name: 'api', kind: 'git', hostId: 'local', path: '/repos/api' },
+          { id: 'web', name: 'web', kind: 'git', hostId: 'local', path: '/repos/web' }
+        ],
+        truncated: false
+      },
+      'workspace.list': {
+        workspaces: [
+          {
+            id: 'api-1',
+            kind: 'worktree',
+            name: 'api-1',
+            projectId: 'api',
+            path: options.worktree?.path ?? '/w',
+            branch: 'b',
+            hostId: options.worktree?.hostId ?? 'local'
+          },
+          { id: 'web-1', kind: 'worktree', name: 'web-1', projectId: 'web', path: '/v', branch: 'b', hostId: 'local' }
+        ],
+        truncated: false
+      }
+    },
+    storage: {
+      connections: [connection()],
+      repos: { api: { mapping: { connectionId: 'c1', projectIds: options.projectIds ?? [NODE], origin: 'manual' } } },
+      ...(options.storage as Record<string, never>)
+    },
+    secrets: { 'connection:c1:token': 'sntryu_test', ...options.secrets }
+  })
+  const worker = await mountWorker(main, { host })
+  started.push(worker)
+  await worker.emit('workspace.changed', {
+    context: { workspaceId: 'api-1', branch: 'b', displayName: 'api-1', terminals: [] }
+  })
+  return { host, worker }
+}
+
+/** Lets the worker finish what a timer started: polls go over real HTTP to the fake Sentry. */
+export async function until(done: () => boolean) {
+  for (let i = 0; i < 5000 && !done(); i++) await new Promise((resolve) => setImmediate(resolve))
+  assert.ok(done(), 'the worker never got there')
+}
+
+/** Lets the requests in flight get their answers back: until Sentry hears nothing for a while. */
+export async function settle() {
+  let quiet = 0
+  for (let seen = sentry.requests.length, i = 0; quiet < 30 && i < 5000; i++) {
+    await new Promise((resolve) => setImmediate(resolve))
+    quiet = sentry.requests.length === seen ? quiet + 1 : 0
+    seen = sentry.requests.length
+  }
+}

@@ -1,91 +1,24 @@
 // The Inbox and Mine polls (spec §6.2, §6.3, §6.5, §6.6, §7.3) through the worker, against the fake
 // Sentry, with fake timers for the 60 s polls, backoff and Skip's 24 h.
 import { mock } from 'node:test'
-import { afterEach, assert, beforeEach, mockHost, mountWorker, test } from 'orca/testing'
-import { startFakeSentry, type FakeSentry } from '../test/fake-sentry/fake-sentry'
-import * as main from './worker'
+import { assert, mockHost, test } from 'orca/testing'
+import {
+  connection,
+  issue,
+  NODE,
+  NODE_M4,
+  sentry,
+  settle,
+  startWorker as start,
+  until,
+  useFakeSentry
+} from '../test/worker-harness'
 
-const NODE = '4512539982823504'
-const NODE_M4 = '4512542308237392'
 const ISSUES = 'GET /api/0/organizations/{org}/issues/' as const
 const INBOX_QUERY = 'is:unresolved is:unassigned substatus:[new,regressed,escalating]'
 const MINE_QUERY = 'is:unresolved assigned:me'
 
-let sentry: FakeSentry
-
-beforeEach(async () => {
-  sentry = await startFakeSentry()
-  process.env.ORCA_SENTRY_TEST_BASE_URL = sentry.url
-})
-
-afterEach(async () => {
-  delete process.env.ORCA_SENTRY_TEST_BASE_URL
-  mock.timers.reset()
-  await sentry.close()
-})
-
-/** A Sentry issue as the list returns it, with the fields the Inbox reads. */
-function issue(id: string, fields: Record<string, unknown> = {}) {
-  return {
-    id,
-    shortId: `NODE-${id}`,
-    title: `Error ${id}`,
-    culprit: `run(src/${id}.ts)`,
-    substatus: 'new',
-    priority: 'medium',
-    count: '1',
-    lastSeen: '2026-12-03T10:00:00Z',
-    metadata: { filename: `src/${id}.ts` },
-    project: { id: NODE, slug: 'node' },
-    ...fields
-  }
-}
-
-/** The Connection the repo `api` is mapped under. */
-const C1 = () => ({
-  id: 'c1',
-  name: 'OrcaSen',
-  apiBaseUrl: sentry.url,
-  orgSlug: 'orcasen',
-  orgId: '4512539974631424',
-  userId: '5244445',
-  status: 'OK'
-})
-
-/** A worker with the repo `api` mapped to `projectIds` under Connection c1, focused on worktree api-1. */
-async function start(
-  options: { projectIds?: string[]; storage?: Record<string, unknown>; secrets?: Record<string, string> } = {}
-) {
-  const host = mockHost({
-    results: {
-      'project.list': {
-        projects: [
-          { id: 'api', name: 'api', kind: 'git', hostId: 'local', path: '/repos/api' },
-          { id: 'web', name: 'web', kind: 'git', hostId: 'local', path: '/repos/web' }
-        ],
-        truncated: false
-      },
-      'workspace.list': {
-        workspaces: [
-          { id: 'api-1', kind: 'worktree', name: 'api-1', projectId: 'api', path: '/w', branch: 'b', hostId: 'local' },
-          { id: 'web-1', kind: 'worktree', name: 'web-1', projectId: 'web', path: '/v', branch: 'b', hostId: 'local' }
-        ],
-        truncated: false
-      }
-    },
-    storage: {
-      connections: [C1()],
-      repos: { api: { mapping: { connectionId: 'c1', projectIds: options.projectIds ?? [NODE], origin: 'manual' } } },
-      ...(options.storage as Record<string, never>)
-    },
-    secrets: { 'connection:c1:token': 'sntryu_test', ...options.secrets }
-  })
-  const worker = await mountWorker(main, { host })
-  await worker.emit('workspace.changed', {
-    context: { workspaceId: 'api-1', branch: 'b', displayName: 'api-1', terminals: [] }
-  })
-  return { host, worker }
-}
+useFakeSentry()
 
 const issueRequests = () => sentry.requests.filter((r) => r.path === '/api/0/organizations/orcasen/issues/')
 
@@ -123,22 +56,6 @@ test('focusing a mapped repo polls its Inbox and Mine at once, ordered by priori
   assert.deepEqual(mineCall?.query, { project: [NODE, NODE_M4], query: MINE_QUERY, sort: 'date', limit: '100' })
   await worker.deactivate()
 })
-
-/** Lets the worker finish what a timer started: polls go over real HTTP to the fake Sentry. */
-async function until(done: () => boolean) {
-  for (let i = 0; i < 5000 && !done(); i++) await new Promise((resolve) => setImmediate(resolve))
-  assert.ok(done(), 'the worker never got there')
-}
-
-/** Lets the polls in flight get their answers back: until Sentry hears nothing for a while. */
-async function settle() {
-  let quiet = 0
-  for (let seen = sentry.requests.length, i = 0; quiet < 30 && i < 5000; i++) {
-    await new Promise((resolve) => setImmediate(resolve))
-    quiet = sentry.requests.length === seen ? quiet + 1 : 0
-    seen = sentry.requests.length
-  }
-}
 
 const lastStatusBar = (host: ReturnType<typeof mockHost>) =>
   host.callsOf('statusBar.update').at(-1) as { text: string } | undefined
@@ -388,9 +305,9 @@ test('a Connection in backoff does not hold up the shown repo of another Connect
   sentry.set('GET /api/0/organizations/gone/', { detail: 'boom' }, { status: 503 })
   sentry.set(`${ISSUES}?query=${INBOX_QUERY}`, [issue('1')], { status: 200, headers: { 'X-Hits': '1' } })
   sentry.set(`${ISSUES}?query=${MINE_QUERY}`, [], { status: 200 })
-  const other = { ...C1(), id: 'c2', name: 'Gone', orgSlug: 'gone' }
+  const other = { ...connection(), id: 'c2', name: 'Gone', orgSlug: 'gone' }
   const { host, worker } = await start({
-    storage: { connections: [C1(), other] },
+    storage: { connections: [connection(), other] },
     secrets: { 'connection:c2:token': 'sntryu_2' }
   })
 

@@ -1,0 +1,367 @@
+{
+  "route": "GET /api/0/organizations/{org}/issues/{id}/events/recommended/",
+  "status": 200,
+  "headers": {},
+  "body": {
+    "id": "6001aa5ac11d4e48a6ef652d8a64687a",
+    "groupID": "165637815",
+    "eventID": "6001aa5ac11d4e48a6ef652d8a64687a",
+    "projectID": "4512539982823504",
+    "size": 5407,
+    "entries": [
+      {
+        "data": {
+          "values": [
+            {
+              "type": "Error",
+              "value": "Payment provider timeout",
+              "mechanism": null,
+              "threadId": null,
+              "module": null,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "node:internal/process/task_queues",
+                    "absPath": "node:internal/process/task_queues",
+                    "module": null,
+                    "package": null,
+                    "platform": null,
+                    "instructionAddr": null,
+                    "symbolAddr": null,
+                    "function": "processTicksAndRejections",
+                    "rawFunction": null,
+                    "symbol": null,
+                    "context": [],
+                    "lineNo": 95,
+                    "colNo": null,
+                    "parentIndex": null,
+                    "sampleCount": null,
+                    "inApp": false,
+                    "trust": null,
+                    "errors": null,
+                    "lock": null,
+                    "fileRevision": null,
+                    "sourceLink": null,
+                    "vars": null
+                  },
+                  {
+                    "filename": "src/server.ts",
+                    "absPath": "/app/src/server.ts",
+                    "module": null,
+                    "package": null,
+                    "platform": null,
+                    "instructionAddr": null,
+                    "symbolAddr": null,
+                    "function": "handle",
+                    "rawFunction": null,
+                    "symbol": null,
+                    "context": [],
+                    "lineNo": 120,
+                    "colNo": null,
+                    "parentIndex": null,
+                    "sampleCount": null,
+                    "inApp": true,
+                    "trust": null,
+                    "errors": null,
+                    "lock": null,
+                    "fileRevision": null,
+                    "sourceLink": null,
+                    "vars": null
+                  },
+                  {
+                    "filename": "src/checkout/pay.ts",
+                    "absPath": "/app/src/checkout/pay.ts",
+                    "module": null,
+                    "package": null,
+                    "platform": null,
+                    "instructionAddr": null,
+                    "symbolAddr": null,
+                    "function": "charge",
+                    "rawFunction": null,
+                    "symbol": null,
+                    "context": [],
+                    "lineNo": 88,
+                    "colNo": null,
+                    "parentIndex": null,
+                    "sampleCount": null,
+                    "inApp": true,
+                    "trust": null,
+                    "errors": null,
+                    "lock": null,
+                    "fileRevision": null,
+                    "sourceLink": null,
+                    "vars": null
+                  }
+                ],
+                "framesOmitted": null,
+                "registers": null,
+                "hasSystemFrames": true
+              },
+              "rawStacktrace": {
+                "frames": [
+                  {
+                    "filename": "node:internal/process/task_queues",
+                    "absPath": "node:internal/process/task_queues",
+                    "module": null,
+                    "package": null,
+                    "platform": null,
+                    "instructionAddr": null,
+                    "symbolAddr": null,
+                    "function": "processTicksAndRejections",
+                    "rawFunction": null,
+                    "symbol": null,
+                    "context": [],
+                    "lineNo": 95,
+                    "colNo": null,
+                    "parentIndex": null,
+                    "sampleCount": null,
+                    "inApp": false,
+                    "trust": null,
+                    "errors": null,
+                    "lock": null,
+                    "fileRevision": null,
+                    "sourceLink": null,
+                    "vars": null
+                  },
+                  {
+                    "filename": "src/server.ts",
+                    "absPath": "/app/src/server.ts",
+                    "module": null,
+                    "package": null,
+                    "platform": null,
+                    "instructionAddr": null,
+                    "symbolAddr": null,
+                    "function": "handle",
+                    "rawFunction": null,
+                    "symbol": null,
+                    "context": [],
+                    "lineNo": 120,
+                    "colNo": null,
+                    "parentIndex": null,
+                    "sampleCount": null,
+                    "inApp": true,
+                    "trust": null,
+                    "errors": null,
+                    "lock": null,
+                    "fileRevision": null,
+                    "sourceLink": null,
+                    "vars": null
+                  },
+                  {
+                    "filename": "src/checkout/pay.ts",
+                    "absPath": "/app/src/checkout/pay.ts",
+                    "module": null,
+                    "package": null,
+                    "platform": null,
+                    "instructionAddr": null,
+                    "symbolAddr": null,
+                    "function": "charge",
+                    "rawFunction": null,
+                    "symbol": null,
+                    "context": [],
+                    "lineNo": 88,
+                    "colNo": null,
+                    "parentIndex": null,
+                    "sampleCount": null,
+                    "inApp": true,
+                    "trust": null,
+                    "errors": null,
+                    "lock": null,
+                    "fileRevision": null,
+                    "sourceLink": null,
+                    "vars": null
+                  }
+                ],
+                "framesOmitted": null,
+                "registers": null,
+                "hasSystemFrames": true
+              },
+              "rawValue": null,
+              "rawModule": null,
+              "rawType": null
+            }
+          ],
+          "hasSystemFrames": true,
+          "excOmitted": null
+        },
+        "type": "exception"
+      },
+      {
+        "data": {
+          "values": [
+            {
+              "type": "default",
+              "timestamp": "2026-12-03T22:12:29.508000Z",
+              "level": "info",
+              "message": "GET /api/charge",
+              "category": "http",
+              "data": null,
+              "event_id": null
+            }
+          ]
+        },
+        "type": "breadcrumbs"
+      }
+    ],
+    "dist": null,
+    "message": "",
+    "title": "Error: Payment provider timeout",
+    "location": "src/checkout/pay.ts",
+    "user": {
+      "id": "user-0",
+      "email": null,
+      "username": null,
+      "ip_address": null,
+      "name": null,
+      "geo": {
+        "country_code": "NL",
+        "city": "Aalsmeer",
+        "region": "The Netherlands"
+      },
+      "data": null
+    },
+    "contexts": {
+      "trace": {
+        "trace_id": "6001aa5ac11d4e48a6ef652d8a64687a",
+        "span_id": "6001aa5ac11d4e48",
+        "status": "unknown",
+        "type": "trace"
+      }
+    },
+    "sdk": {
+      "name": "orca-sentry-verify",
+      "version": "0.1"
+    },
+    "context": {},
+    "packages": {},
+    "type": "error",
+    "metadata": {
+      "filename": "src/checkout/pay.ts",
+      "function": "charge",
+      "in_app_frame_mix": "mixed",
+      "synthetic": false,
+      "type": "Error",
+      "value": "Payment provider timeout"
+    },
+    "tags": [
+      {
+        "key": "environment",
+        "value": "verify"
+      },
+      {
+        "key": "interface_type",
+        "value": "exception"
+      },
+      {
+        "key": "level",
+        "value": "error"
+      },
+      {
+        "key": "release",
+        "value": "verify@0.1.1"
+      },
+      {
+        "key": "user",
+        "value": "id:user-0",
+        "query": "user.id:\"user-0\""
+      },
+      {
+        "key": "verify",
+        "value": "orca-sentry"
+      }
+    ],
+    "platform": "node",
+    "dateReceived": "2026-12-03T22:12:34.517561Z",
+    "errors": [
+      {
+        "type": "js_no_source",
+        "message": "Source code was not found",
+        "data": {
+          "symbolicator_type": "missing_source",
+          "url": "/app/src/checkout/pay.ts"
+        }
+      },
+      {
+        "type": "js_no_source",
+        "message": "Source code was not found",
+        "data": {
+          "symbolicator_type": "missing_source",
+          "url": "/app/src/server.ts"
+        }
+      }
+    ],
+    "occurrence": null,
+    "_meta": {
+      "entries": {},
+      "message": null,
+      "user": null,
+      "contexts": null,
+      "sdk": null,
+      "context": null,
+      "packages": null,
+      "tags": {}
+    },
+    "crashFile": null,
+    "culprit": "charge(src/checkout/pay.ts)",
+    "dateCreated": "2026-12-03T22:12:34.508000Z",
+    "fingerprints": [
+      "a45eeb71e40ffeaf313faf7ebc85088f"
+    ],
+    "groupingConfig": {
+      "enhancements": "KLUv_SAd6QAAkwORuGFsbC1wbGF0Zm9ybXM6MjAyNi0wMS0yMJA#KLUv_SAd6QAAkwORuGFsbC1wbGF0Zm9ybXM6MjAyNi0wMS0yMJA#KLUv_SAd6QAAkwORuGFsbC1wbGF0Zm9ybXM6MjAyNi0wMS0yMJA",
+      "id": "newstyle:2026-01-20"
+    },
+    "release": {
+      "id": 180551810,
+      "version": "verify@0.1.1",
+      "status": "open",
+      "shortVersion": "verify@0.1.1",
+      "versionInfo": {
+        "package": "verify",
+        "version": {
+          "raw": "0.1.1",
+          "major": 0,
+          "minor": 1,
+          "patch": 1,
+          "pre": null,
+          "buildCode": null,
+          "components": 3
+        },
+        "description": "0.1.1",
+        "buildHash": null
+      },
+      "ref": null,
+      "url": null,
+      "dateReleased": null,
+      "dateCreated": "2026-12-03T22:12:34.390000Z",
+      "data": {},
+      "newGroups": 2,
+      "owner": null,
+      "commitCount": 0,
+      "lastCommit": null,
+      "deployCount": 0,
+      "lastDeploy": null,
+      "authors": [],
+      "projects": [
+        {
+          "id": 4512539982823504,
+          "slug": "node",
+          "name": "node",
+          "newGroups": 2,
+          "platform": "node",
+          "platforms": [],
+          "hasHealthData": false
+        }
+      ],
+      "firstEvent": "2026-12-03T22:12:34Z",
+      "lastEvent": "2026-12-03T22:12:34Z",
+      "currentProjectMeta": {},
+      "userAgent": null
+    },
+    "userReport": null,
+    "sdkUpdates": [],
+    "resolvedWith": [],
+    "nextEventID": null,
+    "previousEventID": "56e384e67c074deb8f128bc020d7df1f"
+  }
+}

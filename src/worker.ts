@@ -6,6 +6,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { createConnections } from './connections'
 import { createFocus } from './focus'
 import { createInbox } from './inbox'
+import { createIssues } from './issue'
 import { createRepoMapping } from './repo-mapping'
 import './protocol'
 import { createSentryClient } from './sentry-client'
@@ -73,9 +74,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     await drawStatusBar()
     orca.panels.post('connections.changed', {})
   })
+  const skips = createSkips(orca)
   const inbox = createInbox({
     client,
-    skips: createSkips(orca),
+    skips,
     loadConnections: connections.load,
     mappingOf: repos.mappingOf,
     shownRepo: () => focus.shown.repo,
@@ -114,6 +116,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     await inbox.poll(true)
     return inboxView()
   })
+  const issues = createIssues({
+    orca,
+    client,
+    skips,
+    inbox,
+    loadConnections: connections.load,
+    mappingOf: repos.mappingOf,
+    shown: () => focus.shown
+  })
+  orca.panels.handle('issue.get', ({ issueId }) => issues.get(issueId))
+  orca.panels.handle('issue.act', ({ issueId, action }) => issues.act(issueId, action))
+  orca.panels.handle('issue.comment', ({ issueId, text }) => issues.comment(issueId, text))
+  orca.panels.handle('issue.undo', ({ feedbackId }) => issues.undo(feedbackId))
+  orca.panels.handle('issue.openFile', ({ file }) => issues.openFile(file))
+  orca.panels.handle('issue.source', ({ file, line }) => issues.source(file, line))
   orca.panels.handle('inbox.all', ({ cursor }) => inbox.all(cursor))
   orca.panels.handle('inbox.skip', ({ issueId }) => inbox.skip(issueId))
   orca.panels.handle('inbox.bringBack', () => inbox.bringBack())

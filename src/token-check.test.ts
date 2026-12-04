@@ -1,37 +1,13 @@
 // The token check (spec §6.2): a Connection that sent nothing for 10 min gets one
 // `GET /organizations/{org}/`; a 401 there makes it Rejected (§4.2).
 import { mock } from 'node:test'
-import { afterEach, assert, beforeEach, mockHost, mountWorker, test } from 'orca/testing'
-import { startFakeSentry, type FakeSentry } from '../test/fake-sentry/fake-sentry'
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { connection as storedConnection, sentry, until, useFakeSentry } from '../test/worker-harness'
 import * as main from './worker'
 
-let sentry: FakeSentry
+useFakeSentry()
 
-beforeEach(async () => {
-  sentry = await startFakeSentry()
-  process.env.ORCA_SENTRY_TEST_BASE_URL = sentry.url
-})
-
-afterEach(async () => {
-  delete process.env.ORCA_SENTRY_TEST_BASE_URL
-  mock.timers.reset()
-  await sentry.close()
-})
-
-const connection = (id: string, orgSlug: string) => ({
-  id,
-  name: orgSlug,
-  apiBaseUrl: sentry.url,
-  orgSlug,
-  orgId: '1',
-  userId: '2',
-  status: 'OK'
-})
-
-async function until(done: () => boolean) {
-  for (let i = 0; i < 5000 && !done(); i++) await new Promise((resolve) => setImmediate(resolve))
-  assert.ok(done(), 'the worker never got there')
-}
+const connection = (id: string, orgSlug: string) => storedConnection({ id, name: orgSlug, orgSlug })
 
 test('each Connection silent for 10 min gets a token check; a 401 makes only that one Rejected (§6.2, §4.2)', async () => {
   mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-04T09:00:00Z') })

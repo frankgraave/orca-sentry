@@ -1,6 +1,6 @@
 // `orca plugin check` renders the panel once per scenario, with the real worker on a fresh host
 // (spec §12.3). Smoke tests and visual review, not logic tests.
-import type { InboxView, IssueRow } from 'orca'
+import type { InboxView, IssueRow, IssueView } from 'orca'
 import { defineCheck } from 'orca/testing'
 
 const HOUR = 60 * 60_000
@@ -33,8 +33,79 @@ const SHOWN: InboxView = {
   noAccess: false
 }
 
+/** The recorded regressed Sentry issue NODE-3, as the Issue screen shows it. */
+const NODE_3: IssueView = {
+  id: '165637815',
+  shortId: 'NODE-3',
+  title: 'Error: Payment provider timeout',
+  status: 'unresolved',
+  substatus: 'regressed',
+  priority: 'high',
+  permalink: 'https://orcasen.sentry.io/issues/165637815/',
+  location: { file: 'src/checkout/pay.ts', line: 88 },
+  events: 4,
+  users: 2,
+  lastSeen: new Date(Date.now() - 3 * HOUR).toISOString(),
+  release: 'verify@0.1.1',
+  regression: { cameBackIn: 'verify@0.1.2', resolvedIn: 'verify@0.1.1' },
+  frames: [
+    { file: 'src/checkout/pay.ts', line: 88, function: 'charge', inApp: true },
+    { file: 'src/server.ts', line: 120, function: 'handle', inApp: true },
+    { file: 'node:internal/process/task_queues', line: 95, function: 'processTicksAndRejections', inApp: false }
+  ],
+  steps: [
+    { time: new Date(Date.now() - 3 * HOUR - 5000).toISOString(), type: 'http', what: 'GET /api/charge' },
+    { time: new Date(Date.now() - 3 * HOUR).toISOString(), type: 'error', what: 'Error: Payment provider timeout' }
+  ],
+  info: [
+    {
+      title: 'History',
+      items: [
+        { label: 'First seen', value: '2026-12-03 22:12 UTC' },
+        { label: 'First release', value: 'verify@0.1.1' },
+        { label: 'Events', value: '4' }
+      ]
+    },
+    { title: 'Where', items: [{ label: 'Culprit', value: 'charge(src/checkout/pay.ts)' }] },
+    { title: 'Tags', items: [{ label: 'environment', value: 'verify' }, { label: 'release', value: 'verify@0.1.1' }] },
+    { title: 'Ownership', items: [{ label: 'Assigned to', value: 'Unassigned' }] }
+  ],
+  activity: [
+    { id: '3', kind: 'comment', text: 'Looking into the timeout', at: new Date(Date.now() - HOUR).toISOString(), by: 'Test User' },
+    { id: '2', kind: 'resolved', text: 'Resolved in verify@0.1.1', at: new Date(Date.now() - 20 * HOUR).toISOString(), by: 'Test User' },
+    { id: '1', kind: 'first seen', text: 'First seen', at: new Date(Date.now() - 26 * HOUR).toISOString(), by: null }
+  ],
+  source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } }
+}
+const PAY_TS = [
+  "import { provider } from './provider'",
+  '',
+  'export async function charge(order: Order) {',
+  '  const reply = await provider.charge(order.total, { timeoutMs: 5000 })',
+  "  if (reply.timedOut) throw new Error('Payment provider timeout')",
+  '  return reply.receipt',
+  '}'
+]
+
 export default defineCheck({
   'inbox-no-shown-repo': {},
+  // The status bar's click target opens NODE-3 with no list (§7.4 item 1).
+  'issue-screen': {
+    requests: {
+      'inbox.get': SHOWN,
+      'panel.takeTarget': { target: { screen: 'issue', issueId: NODE_3.id } },
+      'issue.get': { ok: true, issue: NODE_3 },
+      'issue.source': { ok: true, lines: PAY_TS.map((text, at) => ({ number: 84 + at, text })) }
+    }
+  },
+  // No worktree of the repo is open: the source view and file button ask for one (§7.4).
+  'issue-screen-no-worktree': {
+    requests: {
+      'inbox.get': { ...SHOWN, shownWorktree: null },
+      'panel.takeTarget': { target: { screen: 'issue', issueId: NODE_3.id } },
+      'issue.get': { ok: true, issue: { ...NODE_3, source: { kind: 'no worktree', repo: 'api' } } }
+    }
+  },
   'inbox-filled': { requests: { 'inbox.get': SHOWN } },
   'inbox-empty': { requests: { 'inbox.get': { ...SHOWN, inbox: { rows: [], count: '0' }, skipped: 0 } } },
   // Unreachable keeps the cached list and says when it was last updated (§7.3).

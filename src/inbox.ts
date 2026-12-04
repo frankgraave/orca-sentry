@@ -14,7 +14,7 @@ const ALL_QUERY = 'is:unresolved'
 const SKIPPED_RETRY_MS = 30 * 60_000
 
 /** A Sentry issue as the issue list returns it (test/fixtures/sentry/issues.json). */
-type SentryIssue = {
+export type SentryIssue = {
   id: string
   shortId: string
   title: string
@@ -270,20 +270,38 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       }
     },
 
-    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). */
-    async skip(issueId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-      const issue = cache?.inbox.issues.find((i) => String(i.id) === issueId)
+    /** Skips a Sentry issue in the shown repo's Inbox (§7.3). `fromDetail` gives its project and
+     *  substatus when the Inbox cache doesn't have it. */
+    async skip(issueId: string, fromDetail?: { projectId: string; substatus: string }): Promise<{ ok: true } | { ok: false; message: string }> {
+      const listed = cache?.inbox.issues.find((i) => String(i.id) === issueId)
+      const issue = listed ? { projectId: String(listed.project.id), substatus: listed.substatus ?? '' } : fromDetail
       if (!cache || !issue) return { ok: false, message: 'This Sentry issue is no longer in the Inbox' }
-      await skips.add({
-        connectionId: cache.connectionId,
-        issueId,
-        projectId: String(issue.project.id),
-        skippedAt: Date.now(),
-        substatus: issue.substatus ?? ''
-      })
+      await skips.add({ connectionId: cache.connectionId, issueId, skippedAt: Date.now(), ...issue })
       await onChanged()
       return { ok: true }
     },
+
+    /** A Sentry issue left these lists by an own write; the next poll confirms it (§6.3). */
+    async forget(issueId: string, lists: ('inbox' | 'mine')[]): Promise<void> {
+      if (!cache) return
+      const keep = (issue: SentryIssue) => String(issue.id) !== issueId
+      for (const list of lists) cache[list].issues = cache[list].issues.filter(keep)
+      await onChanged()
+    },
+
+    /** A Sentry issue moved between lists by an own write, e.g. Take; `issue` lists it when the
+     *  cache doesn't have it. The next poll confirms it (§6.3). */
+    async move(issueId: string, from: 'inbox' | 'mine', to: 'inbox' | 'mine', issue: SentryIssue): Promise<void> {
+      if (!cache) return
+      const keep = (listed: SentryIssue) => String(listed.id) !== issueId
+      const moved = cache[from].issues.find((listed) => !keep(listed)) ?? issue
+      cache[from].issues = cache[from].issues.filter(keep)
+      cache[to].issues = [...cache[to].issues.filter(keep), moved]
+      await onChanged()
+    },
+
+    /** Tells the status bar and the panel that what the Inbox shows changed, e.g. a Skip ended. */
+    changed: () => onChanged(),
 
     /** "bring back": ends the Skips hidden from the shown repo's Inbox (§7.3). */
     async bringBack(): Promise<{ ok: true }> {
