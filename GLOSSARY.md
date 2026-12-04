@@ -27,3 +27,15 @@ _Avoid_: Reopen, recurrence
 **On-merge action**:
 The per-repo choice of what happens to a worktree's unresolved Linked issues when that worktree's branch is merged: resolve them in the next release, resolve them now, or nothing.
 _Avoid_: Auto-resolve, merge hook
+
+**Shown worktree**:
+The last focused worktree (or folder workspace) inside the shown repo. It stays when focus goes nowhere or to a repo without a Repo mapping, and is gone (with no fallback) when that worktree is removed. Link, Unlink, Open file and the Linked tab act on it.
+_Avoid_: Current worktree, active worktree
+
+**Linked poll**:
+The worker's regular fetch of every Linked issue's state, across all worktrees, one request per Connection. It feeds the Linked tab and the Regression warning.
+_Avoid_: Linked refresh, sync
+
+**Regression warning**:
+The signal that a Linked issue had a Regression after it was linked and after it was last acknowledged. Opening the Sentry issue acknowledges it on every link; unlinking ends it for that link.
+_Avoid_: Regression alert, reopen notice
