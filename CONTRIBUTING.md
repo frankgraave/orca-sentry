@@ -43,7 +43,7 @@ npm run shots                  # minimize Orca's window when it asks, for the pa
 npm run shots -- --layout-only # only the layouts (scripts/shots/*.html), from the last panel shots
 ```
 
-`src/listing-images.test.ts` checks the sizes the directory takes.
+The script saves every image at 1280×800, the directory's smallest screenshot size: the directory holds back a version with large images for a maintainer's review. `src/listing-images.test.ts` checks the sizes the directory takes.
 
 ## Fake Sentry and fixtures
 
