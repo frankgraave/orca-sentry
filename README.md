@@ -32,6 +32,10 @@ npm run typecheck && npm test
 
 CI runs validate, the proxy's tests, test and check on every pull request (`.github/workflows/ci.yml`). The proxy's tests are vitest `*.spec.ts` files, so `orca plugin test` leaves them out.
 
+## Release
+
+`RELEASING.md` has the steps, the smoke-test checklist and the listing policy: `node scripts/release.ts <version>` bumps every version and commits, and the hand-started Release workflow (`.github/workflows/release.yml`) checks, publishes the proxy to npm, then tags and creates the GitHub release with its `CHANGELOG.md` section.
+
 ## Fake Sentry and fixtures
 
 Tests talk to a fake Sentry server (`test/fake-sentry/fake-sentry.ts`, spec §12.1) instead of
