@@ -26,6 +26,10 @@ export type WorktreeMetadata = {
 
 export type WorktreeRecord = { links: Link[]; metadata?: WorktreeMetadata }
 
+/** The part of a Repo mapping that decides which links it keeps. */
+export type Mapping = { connectionId: string; projectIds: string[] }
+const covers = (mapping: Mapping, link: Link) => link.connectionId === mapping.connectionId && mapping.projectIds.includes(link.projectId)
+
 export const sameIssue = (a: Pick<Link, 'connectionId' | 'issueId'>, b: Pick<Link, 'connectionId' | 'issueId'>) =>
   a.connectionId === b.connectionId && a.issueId === b.issueId
 
@@ -125,6 +129,56 @@ export function createLinks(orca: OrcaWorkerApi) {
           result: undefined
         }))
       }
+    },
+
+    /** Deletes a worktree's Linked issues and Worktree metadata (§8.1 `workspace.removed`). */
+    removeWorktree(worktreeId: string): Promise<void> {
+      return write(worktreeId, () => ({ record: undefined, result: undefined }))
+    },
+
+    /** The reconcile (§8.1): deletes the records of worktrees `workspace.list` no longer has. */
+    async reconcile(present: Set<string>): Promise<void> {
+      for (const id of (await all()).keys()) if (!present.has(id)) await this.removeWorktree(id)
+    },
+
+    /** Deletes the records of worktrees whose repo is gone from `project.list` (§5.4). */
+    async forgetRepos(present: Set<string>): Promise<void> {
+      for (const [id, record] of await all()) {
+        if (record.metadata && !present.has(record.metadata.repoId)) await this.removeWorktree(id)
+      }
+    },
+
+    /** The repo's Linked issues a Repo mapping would leave out (§5.3); with no mapping, all of them. */
+    async outside(repoId: string, mapping: Mapping | null): Promise<Link[]> {
+      const found: Link[] = []
+      for (const record of (await all()).values()) {
+        if (record.metadata?.repoId !== repoId) continue
+        found.push(...record.links.filter((l) => !mapping || !covers(mapping, l)))
+      }
+      return found
+    },
+
+    /** After a Repo mapping change (§5.3): links outside the new mapping go. With no mapping left
+     *  (*Not using Sentry*, Connection removal) the worktrees' Worktree metadata goes too. */
+    async pruneRepo(repoId: string, mapping: Mapping | null): Promise<void> {
+      for (const [id, stored] of await all()) {
+        if (stored.metadata?.repoId !== repoId) continue
+        if (!mapping) {
+          await this.removeWorktree(id)
+          continue
+        }
+        await write(id, (record) => ({
+          record: record && { ...record, links: record.links.filter((l) => covers(mapping, l)) },
+          result: undefined
+        }))
+      }
+    },
+
+    /** How many Linked issues a Connection has, for the removal confirmation (§4.4). */
+    async countFor(connectionId: string): Promise<number> {
+      let count = 0
+      for (const record of (await all()).values()) count += record.links.filter((l) => l.connectionId === connectionId).length
+      return count
     },
 
     /** Writes a deleted link back unchanged (§7.4 Unlink Undo). */

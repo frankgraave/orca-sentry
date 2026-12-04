@@ -64,6 +64,8 @@ export type StartOptions = {
   secrets?: Record<string, string>
   /** Where worktree api-1 is on disk, and its host. */
   worktree?: { path?: string; hostId?: string }
+  /** Host call results in place of the defaults, e.g. another `workspace.list`. */
+  results?: Record<string, unknown>
 }
 
 /** A worker with the repo `api` mapped to `projectIds` under Connection c1, focused on worktree api-1. */
@@ -90,10 +92,13 @@ export async function startWorker(options: StartOptions = {}) {
             branch: 'b',
             hostId: options.worktree?.hostId ?? 'local'
           },
-          { id: 'web-1', kind: 'worktree', name: 'web-1', projectId: 'web', path: '/v', branch: 'b', hostId: 'local' }
+          { id: 'api-2', kind: 'worktree', name: 'api-2', projectId: 'api', path: '/x', branch: 'c', hostId: 'local' },
+          { id: 'web-1', kind: 'worktree', name: 'web-1', projectId: 'web', path: '/v', branch: 'b', hostId: 'local' },
+          { id: 'web-2', kind: 'worktree', name: 'web-2', projectId: 'web', path: '/u', branch: 'b', hostId: 'local' }
         ],
         truncated: false
-      }
+      },
+      ...(options.results as Record<string, never>)
     },
     storage: {
       connections: [connection()],
@@ -112,7 +117,10 @@ export async function startWorker(options: StartOptions = {}) {
 
 /** Lets the worker finish what a timer started: polls go over real HTTP to the fake Sentry. */
 export async function until(done: () => boolean) {
-  for (let i = 0; i < 5000 && !done(); i++) await new Promise((resolve) => setImmediate(resolve))
+  // Real time, not turns of the event loop: a loaded machine needs more turns for the same HTTP
+  // round trips. `performance.now` isn't faked by mock timers.
+  const deadline = performance.now() + 5_000
+  while (!done() && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve))
   assert.ok(done(), 'the worker never got there')
 }
 

@@ -59,11 +59,13 @@ export function createFocus(
   }
 
   orca.events.on('workspace.changed', ({ context }) => focused(context?.workspaceId))
-  orca.events.on('workspace.removed', ({ workspaceId }) => {
+  orca.events.on('workspace.removed', ({ workspaceId, workspaceListId }) => {
+    // The event's id and the one `workspace.list` gives (`workspaceListId`) can differ.
+    const removed = (id: string | undefined) => id !== undefined && (id === workspaceId || id === workspaceListId)
     // No fallback to the repo's root checkout (§6.1).
-    if (shown.worktree?.id === workspaceId) shown.worktree = null
+    if (removed(shown.worktree?.id)) shown.worktree = null
     // A removed workspace can't be shown again by a later recheck.
-    if (focusedId === workspaceId) focusedId = undefined
+    if (removed(focusedId)) focusedId = undefined
   })
 
   return {

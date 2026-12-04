@@ -8,7 +8,7 @@ import { createFocus } from './focus'
 import { createInbox } from './inbox'
 import { createIssues } from './issue'
 import { createLinked } from './linked'
-import { createLinks } from './links'
+import { createLinks, type Mapping } from './links'
 import { createRepoMapping } from './repo-mapping'
 import './protocol'
 import { createSentryClient } from './sentry-client'
@@ -31,7 +31,15 @@ let stop: (() => void) | undefined
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const connections = createConnections(orca)
-  const repos = createRepoMapping(orca, connections.load)
+  /** What a Repo mapping change would unlink, as its confirmation says it (§5.3). */
+  const unlinking = async (projectId: string, mapping: Mapping | null) => {
+    const gone = await links.outside(projectId, mapping)
+    if (gone.length === 0) return { count: 0, message: null }
+    const slugs = [...new Set(gone.map((l) => repos.slugOf(l.connectionId, l.projectId)))].join(', ')
+    const noun = gone.length === 1 ? 'Linked issue' : 'Linked issues'
+    return { count: gone.length, message: `${gone.length} ${noun} in project ${slugs} will be unlinked` }
+  }
+  const repos = createRepoMapping(orca, connections.load, unlinking)
   /** Automatic mapping for unmapped repos (§5.1), then the panel lists them again; a focused repo
    *  that just got mapped becomes the shown repo (§6.1). */
   const scanRepos = async () => {
@@ -211,6 +219,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     async (input: I) => {
       const result = await change(input)
       if (result.ok) {
+        // Linked issues outside the repo's new Repo mapping go; with none, its worktrees' records (§5.3).
+        const { projectId } = input as { projectId: string }
+        await links.pruneRepo(projectId, (await repos.mappingOf(projectId)) ?? null)
+        await readRegressions()
         orca.panels.post('repos.changed', {})
         // The shown repo may have lost its Repo mapping (§6.1).
         await focus.recheck()
@@ -218,6 +230,14 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }
       return result
     }
+  orca.panels.handle('repos.unlinking', ({ projectId, connectionId, projectIds }) =>
+    unlinking(projectId, connectionId && projectIds ? { connectionId, projectIds } : null)
+  )
+  orca.panels.handle('repos.dismissDetected', ({ projectId }) => {
+    repos.dismissDetected(projectId)
+    orca.panels.post('repos.changed', {})
+    return { ok: true as const }
+  })
   type RepoInput = { projectId: string }
   type RepoConnectionInput = { projectId: string; connectionId: string }
   orca.panels.handle('repos.confirm', afterRepoChange(({ projectId, connectionId }: RepoConnectionInput) => repos.confirm(projectId, connectionId)))
@@ -244,7 +264,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('connections.orgs', ({ token }) => connections.orgs(token))
   orca.panels.handle('connections.removal', async ({ id }) => ({
     ...connections.removal(id),
-    repoMappings: await repos.countFor(id)
+    repoMappings: await repos.countFor(id),
+    linkedIssues: await links.countFor(id)
   }))
 
   /** Runs a Connection change; when it went through, redraws the status bar and tells the panel. */
@@ -298,7 +319,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     afterConnectionChange(async ({ id }: { id: string }) => {
       // The Connection goes first, so a scan running meanwhile can't map a repo to it again (§4.4).
       const result = await connections.remove(id)
+      const mappedRepos = Object.entries(await repos.load()).filter(([, r]) => r.mapping?.connectionId === id)
       await repos.removeConnection(id)
+      // Its repos' Linked issues and Worktree metadata go with their Repo mappings (§4.4).
+      for (const [projectId] of mappedRepos) await links.pruneRepo(projectId, null)
+      await readRegressions()
+      await showInbox()
       // The shown repo may have lost its Repo mapping with it (§6.1).
       await focus.recheck()
       // Repos a removed suggestion leaves Not mapped get scanned again (§5.1).
@@ -306,6 +332,25 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return result
     })
   )
+
+  /** The reconcile (§8.1): stored worktree ids gone from `workspace.list` take the
+   *  `workspace.removed` path. Nothing is deleted when the list fails, is empty or is cut short. */
+  async function reconcile(): Promise<void> {
+    let listed
+    try {
+      listed = await orca.host.call('workspace.list', {})
+    } catch {
+      return
+    }
+    if (listed.workspaces.length === 0 || listed.truncated) return
+    await links.reconcile(new Set(listed.workspaces.map((w) => w.id)))
+  }
+  orca.events.on('workspace.removed', async ({ workspaceId, workspaceListId }) => {
+    // Records use the id `workspace.list` gives the worktree (§8.1).
+    await links.removeWorktree(workspaceListId ?? workspaceId)
+    await readRegressions()
+    await showInbox()
+  })
 
   orca.commands.register(STATUS_BAR_COMMAND, async () => {
     await clearPending()
@@ -328,7 +373,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   await readTokenRejected()
   await drawStatusBar()
-  await repos.forgetRemovedRepos()
+  const presentRepos = await repos.forgetRemovedRepos()
+  if (presentRepos) await links.forgetRepos(presentRepos)
+  await reconcile()
   void scanRepos()
   // The first poll runs at start (§6.2); it has work once a mapped repo has focus.
   void inbox.poll()

@@ -46,7 +46,14 @@ function linesOf(repo: OrcaProject, record: RepoRecord): string[] {
 }
 
 /** Repo mapping over the worker's storage, Orca's `project.list`, git config files and Sentry. */
-export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Promise<Connection[]>) {
+/** What a Repo mapping change would unlink, with the confirmation's text (§5.3). */
+export type Unlinking = { count: number; message: string | null }
+
+export function createRepoMapping(
+  orca: OrcaWorkerApi,
+  loadConnections: () => Promise<Connection[]>,
+  unlinking: (projectId: string, mapping: { connectionId: string; projectIds: string[] } | null) => Promise<Unlinking>
+) {
   const load = async (): Promise<Record<string, RepoRecord>> =>
     ((await orca.storage.get(STORAGE_KEY)) as Record<string, RepoRecord> | null) ?? {}
 
@@ -139,8 +146,12 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
 
   let scanning: Promise<void> = Promise.resolve()
 
-  /** "Detect again" results on mapped repos, in worker memory only (§5.1). */
-  const detected = new Map<string, { kind: 'several'; candidates: Candidate[] } | { kind: 'none' }>()
+  /** "Detect again" results on mapped repos, in worker memory only (§5.1). `confirm` is a single
+   *  match that would unlink Linked issues: it waits for the §5.3 confirmation. */
+  const detected = new Map<
+    string,
+    { kind: 'several'; candidates: Candidate[] } | { kind: 'none' } | { kind: 'confirm'; candidate: Candidate; message: string }
+  >()
 
   /** Changes one repo's record; a change ends any "Detect again" result shown under it. */
   function change(projectId: string, next: (record: RepoRecord) => RepoRecord): Promise<void> {
@@ -210,7 +221,12 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
     /** Picks a "Detect again" candidate: Mapped (auto) with its remote, not a user edit (§5.1). */
     async pick(projectId: string, connectionId: string): Promise<Result> {
       const result = detected.get(projectId)
-      const candidate = result?.kind === 'several' ? result.candidates.find((c) => c.connectionId === connectionId) : undefined
+      const candidate =
+        result?.kind === 'several'
+          ? result.candidates.find((c) => c.connectionId === connectionId)
+          : result?.kind === 'confirm' && result.candidate.connectionId === connectionId
+            ? result.candidate
+            : undefined
       if (!candidate) return refuse('Run Detect again first')
       await change(projectId, () => mappedAuto(candidate))
       return { ok: true }
@@ -254,7 +270,10 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
       const record = (await load())[projectId] ?? {}
       if (record.notUsingSentry) return refuse('This repo is marked Not using Sentry')
       if (candidates.length === 1) {
-        await change(projectId, () => mappedAuto(candidates[0]!))
+        // Linked issues outside the new Repo mapping go through the confirmation first (§5.1, §5.3).
+        const { message } = record.mapping ? await unlinking(projectId, candidates[0]!) : { message: null }
+        if (message) detected.set(projectId, { kind: 'confirm', candidate: candidates[0]!, message })
+        else await change(projectId, () => mappedAuto(candidates[0]!))
       } else if (record.mapping) {
         detected.set(projectId, candidates.length > 1 ? { kind: 'several', candidates } : { kind: 'none' })
       } else if (candidates.length > 1) {
@@ -276,6 +295,16 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
     async unmarkNotUsingSentry(projectId: string): Promise<Result> {
       await change(projectId, () => ({}))
       return { ok: true }
+    },
+
+    /** Drops a "Detect again" result: Cancel on its confirmation keeps the old mapping (§5.1). */
+    dismissDetected(projectId: string): void {
+      detected.delete(projectId)
+    },
+
+    /** A Sentry project's slug, when a listing named it; else its id. */
+    slugOf(connectionId: string, projectId: string): string {
+      return projectNames.get(connectionId)?.find((p) => p.id === projectId)?.slug ?? projectId
     },
 
     /** The repo's Repo mapping, if it has one. */
@@ -307,15 +336,16 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
       })
     },
 
-    /** Deletes the records of repos gone from `project.list` (§5.4). Nothing goes when the list
-     *  fails, is empty, or is cut short. */
-    async forgetRemovedRepos(): Promise<void> {
+    /** Deletes the records of repos gone from `project.list` (§5.4), and gives the repos still
+     *  there. Nothing goes, and null comes back, when the list fails, is empty, or is cut short. */
+    async forgetRemovedRepos(): Promise<Set<string> | null> {
       const listed = await orcaRepos()
-      if (!listed || listed.repos.length === 0 || !listed.complete) return
+      if (!listed || listed.repos.length === 0 || !listed.complete) return null
       const present = new Set(listed.repos.map((r) => r.id))
       await write((records) => {
         for (const id of Object.keys(records)) if (!present.has(id)) delete records[id]
       })
+      return present
     },
 
     /** Settings → Repos (§5.3): every Orca repo with its status. */
@@ -345,10 +375,12 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
                 detected:
                   result.kind === 'none'
                     ? { kind: 'none' as const }
-                    : {
-                        kind: 'several' as const,
-                        candidates: result.candidates.map(candidateView)
-                      }
+                    : result.kind === 'confirm'
+                      ? { kind: 'confirm' as const, candidate: candidateView(result.candidate), message: result.message }
+                      : {
+                          kind: 'several' as const,
+                          candidates: result.candidates.map(candidateView)
+                        }
               }
             : {}),
           lines: linesOf(repo, record)

@@ -60,11 +60,12 @@ async function start(options: {
   projects: Project[]
   connections?: ReturnType<typeof connection>[]
   repos?: Record<string, JsonValue>
+  storage?: Record<string, JsonValue>
 }) {
   const connections = options.connections ?? [connection('c1')]
   const host = mockHost({
     results: { 'project.list': { projects: options.projects, truncated: false } },
-    storage: { connections, ...(options.repos ? { repos: options.repos } : {}) },
+    storage: { connections, ...(options.repos ? { repos: options.repos } : {}), ...options.storage },
     secrets: Object.fromEntries(connections.map((c) => [`connection:${c.id}:token`, TOKEN]))
   })
   const worker = await mountWorker(main, { host })
@@ -166,6 +167,33 @@ test('a user edit is Mapped (manual) and keeps the mapped remote; Detect again w
     mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'auto' },
     mappedRemote: 'mine'
   })
+  await worker.deactivate()
+})
+
+test('Detect again with one match that would unlink Linked issues waits for the confirmation (§5.1, §5.3)', async () => {
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const M4 = '4512542308237392'
+  const old = { mapping: { connectionId: 'c1', projectIds: [NODE, M4], origin: 'manual' }, mappedRemote: 'origin' }
+  const link = { connectionId: 'c1', issueId: '7', shortId: 'NODE-M4-7', projectId: M4, linkedAt: 1, acknowledgedAt: null }
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }],
+    repos: { p1: old },
+    storage: { 'worktree:w1': { links: [link], metadata: { repoId: 'p1', path, branch: 'b', baseAtLink: null } } }
+  })
+
+  assert.deepEqual(await worker.request('repos.detectAgain', { projectId: 'p1' }), { ok: true })
+  assert.deepEqual(stored(host).p1, old)
+  const detected = (await row(worker, 'p1'))?.detected
+  assert.equal(detected?.kind, 'confirm')
+  assert.equal(detected?.kind === 'confirm' && detected.message, '1 Linked issue in project node-m4 will be unlinked')
+
+  // Cancel keeps the old mapping; confirming saves the match and unlinks.
+  await worker.request('repos.dismissDetected', { projectId: 'p1' })
+  assert.equal((await row(worker, 'p1'))?.detected, undefined)
+  await worker.request('repos.detectAgain', { projectId: 'p1' })
+  assert.deepEqual(await worker.request('repos.pick', { projectId: 'p1', connectionId: 'c1' }), { ok: true })
+  assert.deepEqual(stored(host).p1, { mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'auto' }, mappedRemote: 'origin' })
+  assert.deepEqual((host.data().storage['worktree:w1'] as { links: unknown[] }).links, [])
   await worker.deactivate()
 })
 

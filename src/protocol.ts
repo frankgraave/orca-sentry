@@ -30,8 +30,12 @@ declare module 'orca' {
     projects?: SentryProjectView[]
     /** The candidates of a Suggested repo. */
     candidates?: RepoCandidate[]
-    /** The last "Detect again" that kept the current mapping, shown under the row (§5.1). */
-    detected?: { kind: 'none' } | { kind: 'several'; candidates: RepoCandidate[] }
+    /** The last "Detect again" that kept the current mapping, shown under the row (§5.1); `confirm`
+     *  is a single match that waits for the unlink confirmation (§5.3). */
+    detected?:
+      | { kind: 'none' }
+      | { kind: 'several'; candidates: RepoCandidate[] }
+      | { kind: 'confirm'; candidate: RepoCandidate; message: string }
     /** The lines under the row (§5.3). */
     lines: string[]
   }
@@ -154,6 +158,14 @@ declare module 'orca' {
     }
     /** Detect again for one repo (§5.1). */
     'repos.detectAgain': { input: { projectId: string }; output: { ok: true } | Refused }
+    /** What a Repo mapping change would unlink, for the confirmation (§5.3): with `connectionId`
+     *  and `projectIds`, an edit to them; without, marking the repo Not using Sentry. */
+    'repos.unlinking': {
+      input: { projectId: string; connectionId?: string; projectIds?: string[] }
+      output: { count: number; message: string | null }
+    }
+    /** Cancel on Detect again's confirmation: the old mapping stays (§5.1). */
+    'repos.dismissDetected': { input: { projectId: string }; output: { ok: true } }
     /** Marks the repo Not using Sentry, deleting its Repo mapping (§5.3). */
     'repos.markNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
     /** Back to Not mapped; detection runs for it (§5.3). */
