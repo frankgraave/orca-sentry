@@ -1,7 +1,8 @@
 {
   "name": "@frankgraave/sentry-for-orca-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The MCP server of Sentry for Orca: forwards agent tool calls to the Orca plugin's worker. Unofficial, not affiliated with or endorsed by Sentry.",
+  "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/frankgraave/orca-sentry.git", "directory": "proxy" },
   "type": "module",
   "bin": { "sentry-for-orca-mcp": "dist/index.js" },
