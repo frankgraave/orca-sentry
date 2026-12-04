@@ -1,5 +1,5 @@
-// The Inbox screen (spec §7.3): the shown repo's Inbox, Mine and All tabs, from the worker's cache.
-// The Linked tab comes with Linked issues (#40); rows open the Issue screen with #39.
+// The Inbox screen (spec §7.3): the shown repo's Inbox, Mine, Linked and All tabs, from the worker's
+// cache. Rows open the Issue screen (§7.4).
 import {
   atom,
   Button,
@@ -22,6 +22,7 @@ import {
   update,
   type InboxView,
   type IssueRow,
+  type LinkedQueue,
   type OrcaNode
 } from 'orca'
 import { FeedbackCallout, openIssue } from './issue-screen'
@@ -31,7 +32,7 @@ import { REASONS, UNRESOLVED } from './reasons'
 /** What the worker last said the Inbox shows; undefined until it answers. */
 const inboxView = atom<InboxView | undefined>(undefined)
 /** The tab on show. */
-type Queue = 'inbox' | 'mine' | 'all'
+type Queue = 'inbox' | 'mine' | 'linked' | 'all'
 const queue = atom<Queue>('inbox')
 /** The All tab, fetched when it opens, for the repo it was fetched for (§6.3). */
 type AllTab =
@@ -79,9 +80,19 @@ async function loadAll(projectId: string, more: boolean): Promise<void> {
 
 
 /** One row; pressing it opens the Issue screen with the tab's rows as its frozen list (§7.4). */
-function IssueItem({ issue, list }: { issue: IssueRow; list: string[] }) {
+function IssueItem({ issue, list, note }: { issue: IssueRow & { notFound?: boolean }; list: string[]; note?: string | null }) {
   const reason = REASONS[issue.substatus ?? ''] ?? UNRESOLVED
   const events = `${issue.events} ${issue.events === 1 ? 'event' : 'events'}`
+  // A Linked issue Sentry no longer returns, or one the Linked poll hasn't answered for yet (§6.2).
+  if (issue.notFound || !issue.lastSeen) {
+    return (
+      <ListItem icon="link" title={issue.title} onPress={() => openIssue(issue.id, list)}>
+        <Text size="xs" muted tone={issue.notFound ? 'warning' : undefined}>
+          {issue.notFound ? 'Not found in Sentry' : issue.shortId}
+        </Text>
+      </ListItem>
+    )
+  }
   return (
     <ListItem icon={reason.icon} title={issue.title} onPress={() => openIssue(issue.id, list)}>
       <Text size="xs" muted truncate>
@@ -93,16 +104,32 @@ function IssueItem({ issue, list }: { issue: IssueRow; list: string[] }) {
         {' · '}
         <RelativeTime at={Date.parse(issue.lastSeen)} format="short" muted />
       </Text>
+      {note ? (
+        <Text size="xs" muted>
+          {note}
+        </Text>
+      ) : null}
     </ListItem>
   )
 }
 
-function Issues({ label, rows, empty }: { label: string; rows: IssueRow[]; empty: { title: string; description?: string } }) {
+function Issues({
+  label,
+  rows,
+  empty,
+  note
+}: {
+  label: string
+  rows: (IssueRow & { notFound?: boolean })[]
+  empty: { title: string; description?: string }
+  /** A line under every row, e.g. a remote-host worktree's (§7.3). */
+  note?: string | null
+}) {
   if (rows.length === 0) return <EmptyState icon="check" title={empty.title} description={empty.description} />
   return (
     <List label={label}>
       {rows.map((issue) => (
-        <IssueItem key={issue.id} issue={issue} list={rows.map((row) => row.id)} />
+        <IssueItem key={issue.id} issue={issue} list={rows.map((row) => row.id)} note={note} />
       ))}
     </List>
   )
@@ -212,10 +239,26 @@ function Body({
       <Tab value="mine" label={`Mine ${view.mine.count}`}>
         <Issues label="Mine" rows={view.mine.rows} empty={{ title: 'Nothing assigned to you' }} />
       </Tab>
+      <Tab value="linked" label={view.linked ? `Linked ${view.linked.count}` : 'Linked'}>
+        <LinkedIssues linked={view.linked} repo={view.shownRepo?.name ?? ''} />
+      </Tab>
       <Tab value="all" label={`All${allCount}`}>
         <AllIssues projectId={projectId} />
       </Tab>
     </Tabs>
+  )
+}
+
+/** The Linked tab (§7.3): the shown worktree's Linked issues. */
+function LinkedIssues({ linked, repo }: { linked: LinkedQueue | null; repo: string }) {
+  if (!linked) return <EmptyState icon="folder" title={`Open a worktree in ${repo}`} />
+  return (
+    <Issues
+      label="Linked"
+      rows={linked.rows}
+      note={linked.note}
+      empty={{ title: 'Nothing linked here', description: 'Link a Sentry issue to this worktree from its Info tab.' }}
+    />
   )
 }
 

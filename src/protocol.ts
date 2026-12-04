@@ -90,7 +90,7 @@ declare module 'orca' {
   /** One entry of the Activity timeline (§7.4), newest first. */
   type ActivityView = {
     id: string
-    kind: 'first seen' | 'resolved' | 'regressed' | 'assigned' | 'comment'
+    kind: 'first seen' | 'resolved' | 'regressed' | 'assigned' | 'linked' | 'comment'
     text: string
     at: string
     by: string | null

@@ -129,3 +129,70 @@ test('a refused action shows on its repo', async () => {
   assert.ok(view.find({ text: 'Run Detect again first' }))
   await view.unmount()
 })
+
+test('an edit that would unlink Linked issues asks first; Cancel saves nothing, confirming saves (§5.3)', async () => {
+  const { host, sent } = stubWorker(
+    [row({ status: 'Mapped (manual)', connection: ORCASEN, projects: [NODE, { id: '2', slug: 'node-m4' }] })],
+    {
+      'repos.projects': { ok: true, projects: [NODE, { id: '2', slug: 'node-m4' }] },
+      'repos.unlinking': { count: 3, message: '3 Linked issues in project node-m4 will be unlinked' },
+      'repos.map': { ok: true }
+    }
+  )
+  const view = await mount(panel, { host })
+  await view.press({ role: 'button', text: 'Edit projects' })
+  await view.toggle({ label: 'node-m4' })
+  await view.press({ role: 'button', text: 'Save' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'repos.unlinking').at(-1)?.input, {
+    projectId: 'p1',
+    connectionId: 'c1',
+    projectIds: ['1']
+  })
+  assert.ok(view.find({ type: 'Callout', label: '3 Linked issues in project node-m4 will be unlinked' }))
+  assert.equal(sent.filter(({ name }) => name === 'repos.map').length, 0)
+
+  await view.press({ role: 'button', text: 'Cancel' })
+  assert.equal(view.find({ type: 'Callout', label: '3 Linked issues in project node-m4 will be unlinked' }), null)
+  await view.press({ role: 'button', text: 'Save' })
+  await view.press({ role: 'button', text: 'Unlink and save' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'repos.map').map(({ input }) => input), [
+    { projectId: 'p1', connectionId: 'c1', projectIds: ['1'] }
+  ])
+  await view.unmount()
+})
+
+test('marking a repo with Linked issues Not using Sentry asks first (§5.3)', async () => {
+  const { host, sent } = stubWorker([row({ status: 'Mapped (auto)', connection: ORCASEN, projects: [NODE] })], {
+    'repos.unlinking': { count: 1, message: '1 Linked issue in project node will be unlinked' },
+    'repos.markNotUsingSentry': { ok: true }
+  })
+  const view = await mount(panel, { host })
+  await view.press({ role: 'button', text: 'Not using Sentry' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'repos.unlinking').at(-1)?.input, { projectId: 'p1' })
+  assert.equal(sent.filter(({ name }) => name === 'repos.markNotUsingSentry').length, 0)
+  await view.press({ role: 'button', text: 'Unlink and save' })
+  assert.equal(sent.filter(({ name }) => name === 'repos.markNotUsingSentry').length, 1)
+  await view.unmount()
+})
+
+test("Detect again's single match that would unlink shows its confirmation; Use it picks, Cancel dismisses (§5.1)", async () => {
+  const { host, sent } = stubWorker(
+    [
+      row({
+        status: 'Mapped (manual)',
+        connection: ORCASEN,
+        projects: [NODE, { id: '2', slug: 'node-m4' }],
+        detected: { kind: 'confirm', candidate: { connection: ORCASEN, projects: [NODE] }, message: '1 Linked issue in project node-m4 will be unlinked' }
+      })
+    ],
+    { 'repos.pick': { ok: true }, 'repos.dismissDetected': { ok: true } }
+  )
+  const view = await mount(panel, { host })
+  assert.ok(view.find({ type: 'Callout', label: 'Detect again found OrcaSen · node' }))
+  assert.ok(view.find({ text: '1 Linked issue in project node-m4 will be unlinked' }))
+  await view.press({ role: 'button', text: 'Use it' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'repos.pick').map(({ input }) => input), [{ projectId: 'p1', connectionId: 'c1' }])
+  await view.press({ role: 'button', text: 'Cancel' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'repos.dismissDetected').map(({ input }) => input), [{ projectId: 'p1' }])
+  await view.unmount()
+})

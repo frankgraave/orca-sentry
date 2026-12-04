@@ -4,6 +4,7 @@ import {
   atom,
   Badge,
   Button,
+  Callout,
   Card,
   Checkbox,
   EmptyState,
@@ -42,6 +43,23 @@ const busy = atom(false)
 
 /** A refused action shown on its repo's card when no map form is open. */
 const notice = atom<{ projectId: string; message: string } | null>(null)
+
+/** A change waiting for the unlink confirmation (§5.3): "3 Linked issues in project api will be
+ *  unlinked". `run` makes the change once confirmed. */
+type Confirming = { projectId: string; message: string; run: () => Promise<void> }
+const confirming = atom<Confirming | null>(null)
+
+/** Runs a Repo mapping change, first asking the worker what it would unlink; when any Linked issue
+ *  would go, the card asks to confirm instead. `mapping` null is marking Not using Sentry. */
+async function confirmUnlinking(
+  projectId: string,
+  mapping: { connectionId: string; projectIds: string[] } | null,
+  run: () => Promise<void>
+): Promise<void> {
+  const { message } = await plugin.request('repos.unlinking', mapping ? { projectId, ...mapping } : { projectId })
+  if (message) set(confirming, { projectId, message, run })
+  else await run()
+}
 
 /** Asks the worker for the repos again; the panel calls it on mount and on each change. */
 export function loadRepos(): void {
@@ -135,7 +153,27 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
           <Candidates
             title="Matches several Connections: pick one"
             candidates={repo.detected.candidates}
-            onPick={(connectionId) => void sendRepoAction(repo.projectId, () => plugin.request('repos.pick', { ...id, connectionId }))}
+            onPick={(connectionId) => {
+              const projectIds = (repo.detected?.kind === 'several' ? repo.detected.candidates : [])
+                .find((c) => c.connection.id === connectionId)
+                ?.projects.map((p) => p.id) ?? []
+              void confirmUnlinking(repo.projectId, { connectionId, projectIds }, () =>
+                sendRepoAction(repo.projectId, () => plugin.request('repos.pick', { ...id, connectionId }))
+              )
+            }}
+          />
+        ) : null}
+        {repo.detected?.kind === 'confirm' ? <DetectedConfirmation repo={repo} detected={repo.detected} /> : null}
+        {read(confirming)?.projectId === repo.projectId ? (
+          <UnlinkConfirmation
+            message={read(confirming)!.message}
+            confirmLabel="Unlink and save"
+            onConfirm={() => {
+              const run = read(confirming)?.run
+              set(confirming, null)
+              void run?.()
+            }}
+            onCancel={() => set(confirming, null)}
           />
         ) : null}
         {repo.detected?.kind === 'none' ? <Text muted size="sm">No match found</Text> : null}
@@ -170,7 +208,11 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
             <Button
               variant="outline"
               disabled={waiting}
-              onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.markNotUsingSentry', id))}
+              onPress={() =>
+                void confirmUnlinking(repo.projectId, null, () =>
+                  sendRepoAction(repo.projectId, () => plugin.request('repos.markNotUsingSentry', id))
+                )
+              }
             >
               Not using Sentry
             </Button>
@@ -178,6 +220,54 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
         )}
       </Stack>
     </Card>
+  )
+}
+
+/** The §5.3 confirmation on a repo's card: what would be unlinked, with confirm and Cancel. */
+function UnlinkConfirmation({
+  title,
+  message,
+  confirmLabel,
+  onConfirm,
+  onCancel
+}: {
+  title?: string
+  message: string
+  confirmLabel: string
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const waiting = read(busy)
+  return (
+    <Callout tone="warning" title={title ?? message}>
+      <Stack gap="xs">
+        {title ? <Text size="sm">{message}</Text> : null}
+        <Row gap="xs">
+          <Button size="sm" variant="outline" disabled={waiting} onPress={onConfirm}>
+            {confirmLabel}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={waiting} onPress={onCancel}>
+            Cancel
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
+
+/** Detect again's single match that would unlink Linked issues (§5.1): Use it, or Cancel to keep
+ *  the old mapping. */
+function DetectedConfirmation({ repo, detected }: { repo: RepoRow; detected: Extract<RepoRow['detected'], { kind: 'confirm' }> }) {
+  const id = { projectId: repo.projectId }
+  const { connection, projects } = detected.candidate
+  return (
+    <UnlinkConfirmation
+      title={`Detect again found ${connection.name} · ${describe(projects)}`}
+      message={detected.message}
+      confirmLabel="Use it"
+      onConfirm={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.pick', { ...id, connectionId: connection.id }))}
+      onCancel={() => void plugin.request('repos.dismissDetected', id)}
+    />
   )
 }
 
@@ -241,14 +331,11 @@ function MapProjects({
         : current
     )
   const save = async () => {
-    await sendRepoAction(repo.projectId, () =>
-      plugin.request('repos.map', {
-        projectId: repo.projectId,
-        connectionId: form.connectionId,
-        projectIds: form.ticked
-      })
-    )
-    if (!read(mapForm)?.error) set(mapForm, null)
+    const mapping = { connectionId: form.connectionId, projectIds: form.ticked }
+    await confirmUnlinking(repo.projectId, mapping, async () => {
+      await sendRepoAction(repo.projectId, () => plugin.request('repos.map', { projectId: repo.projectId, ...mapping }))
+      if (!read(mapForm)?.error) set(mapForm, null)
+    })
   }
   return (
     <Stack gap="sm">

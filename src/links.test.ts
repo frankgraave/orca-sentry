@@ -144,3 +144,42 @@ async function recorded() {
   const { readFile } = await import('node:fs/promises')
   return JSON.parse(await readFile(new URL('../test/fixtures/sentry/issue.json', import.meta.url), 'utf8')).body
 }
+
+test('the Activity timeline lists each link as "linked in Orca", in any worktree (§6.1, §7.4 Activity)', async () => {
+  const elsewhere = { connectionId: 'c1', issueId: NODE_3, shortId: 'NODE-3', projectId: '4512539982823504', linkedAt: Date.parse('2026-12-04T08:00:00Z'), acknowledgedAt: null }
+  const { worker } = await startWorker({
+    storage: { 'worktree:api-2': { links: [elsewhere], metadata: { repoId: 'api', path: '/x', branch: 'c', baseAtLink: null } } }
+  })
+  const result = await worker.request('issue.get', { issueId: NODE_3 })
+  assert.ok(result.ok)
+  assert.deepEqual(
+    result.issue.activity.filter((a) => a.kind === 'linked'),
+    [{ id: 'link:api-2', kind: 'linked', text: 'Linked in Orca to api-2', at: '2026-12-04T08:00:00.000Z', by: null }]
+  )
+})
+
+test('opening a merged Sentry issue acknowledges links still holding its old id (§6.4)', async () => {
+  // Sentry serves the old id 1 with the surviving NODE-3.
+  sentry.set('GET /api/0/organizations/{org}/issues/1/', await recorded())
+  const old = { connectionId: 'c1', issueId: '1', shortId: 'NODE-1', projectId: '4512539982823504', linkedAt: 1, acknowledgedAt: null }
+  const { host, worker } = await startWorker({
+    storage: { 'worktree:api-2': { links: [old], metadata: { repoId: 'api', path: '/x', branch: 'c', baseAtLink: null } } }
+  })
+  const before = Date.now()
+  await worker.request('issue.get', { issueId: '1' })
+  const [link] = worktreeRecord(host, 'api-2')!.links
+  assert.ok((link!.acknowledgedAt as number) >= before)
+})
+
+test("Unlink's Undo is refused once the worktree is gone (§7.4 Info, §8.1)", async () => {
+  const link = { connectionId: 'c1', issueId: NODE_3, shortId: 'NODE-3', projectId: '4512539982823504', linkedAt: 5, acknowledgedAt: null }
+  const { host, worker } = await startWorker({
+    storage: { 'worktree:api-1': { links: [link], metadata: { repoId: 'api', path: '/w', branch: 'b', baseAtLink: null } } }
+  })
+  const unlinked = await worker.request('issue.unlink', { issueId: NODE_3 })
+  assert.ok(unlinked.ok)
+  await worker.emit('workspace.removed', { workspaceId: 'api-1', kind: 'worktree', path: '/w' })
+  const undone = await worker.request('issue.undo', { feedbackId: unlinked.feedback.id })
+  assert.equal(!undone.ok && undone.message, "Couldn't undo: api-1 is no longer in Orca")
+  assert.equal(worktreeRecord(host), undefined)
+})

@@ -1,6 +1,5 @@
-// The Issue screen (spec §7.4): one Sentry issue of the shown repo, opened from an Inbox tab, with
-// the list of that tab frozen for "x of y" and the arrows. Link, Unlink, "Linked here" and Fix in
-// worktree come with later slices (#40, #41).
+// The Issue screen (spec §7.4): one Sentry issue of its target repo, opened from an Inbox tab, with
+// the list of that tab frozen for "x of y" and the arrows. Fix in worktree comes with #41.
 import {
   atom,
   Badge,
@@ -286,6 +285,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
           {reason ? <Badge tone={reason.tone}>{reason.label}</Badge> : null}
           {issue.priority === 'high' ? <Badge tone="warning">high priority</Badge> : null}
           <Badge>{issue.shortId}</Badge>
+          {issue.linkedHere ? <Badge tone="success">Linked here</Badge> : null}
         </Row>
         <Heading level={1}>{issue.title}</Heading>
         {issue.location ? (
@@ -314,6 +314,15 @@ function IssueBody({ issue }: { issue: IssueView }) {
         <Stat label="Release" value={issue.release} />
       </Grid>
       {issue.regression ? <Callout tone="danger" icon="warning" title={regressionText(issue.regression)} /> : null}
+      {issue.openWorktree ? (
+        <Button
+          variant="solid"
+          icon="open-external"
+          onPress={() => issue.openWorktree && void openWorktree(issue.openWorktree.id)}
+        >
+          {`Open ${issue.openWorktree.name}`}
+        </Button>
+      ) : null}
       <Grid columns={4} gap="xs">
         {(['resolve', 'archive', 'take', 'skip'] as const).map((action) => (
           <Button key={action} size="sm" variant="outline" disabled={waiting} onPress={() => void act(issue, action)}>
@@ -411,7 +420,31 @@ function Steps({ issue }: { issue: IssueView }) {
   )
 }
 
+/** Link to / Unlink from the worktree (§7.4 Info); Unlink's feedback has an Undo (§8.1). */
+async function setLinked(issue: IssueView, link: NonNullable<IssueView['link']>): Promise<void> {
+  set(busy, true)
+  try {
+    if (link.linked) {
+      const result = await plugin.request('issue.unlink', { issueId: issue.id })
+      set(notice, result.ok ? { kind: 'done', feedback: result.feedback } : { kind: 'refused', message: result.message })
+    } else {
+      const result = await plugin.request('issue.link', { issueId: issue.id })
+      if (!result.ok) set(notice, { kind: 'refused', message: result.message })
+    }
+    load(issue.id)
+  } finally {
+    set(busy, false)
+  }
+}
+
+function openWorktree(worktreeId: string): Promise<void> {
+  return plugin.request('issue.openWorktree', { worktreeId }).then((result) => {
+    if (!result.ok) set(notice, { kind: 'refused', message: result.message })
+  })
+}
+
 function Info({ issue }: { issue: IssueView }) {
+  const link = issue.link
   return (
     <Stack gap="md">
       {issue.info.map((group) => (
@@ -426,6 +459,11 @@ function Info({ issue }: { issue: IssueView }) {
           emptyText="Nothing recorded"
         />
       ))}
+      {link ? (
+        <Button variant="outline" icon="link" disabled={read(busy)} onPress={() => void setLinked(issue, link)}>
+          {link.linked ? `Unlink from ${link.worktree.name}` : `Link to ${link.worktree.name}`}
+        </Button>
+      ) : null}
     </Stack>
   )
 }
@@ -435,6 +473,7 @@ const ACTIVITY_ICONS: Record<ActivityView['kind'], IconName> = {
   resolved: 'check',
   regressed: 'warning',
   assigned: 'agent',
+  linked: 'link',
   comment: 'edit'
 }
 

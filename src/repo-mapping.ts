@@ -4,6 +4,7 @@ import type { RepoRow } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { refuse, REMOVED, tokenKey, type Connection, type Refusal } from './connections'
 import { readRemotes, type Remote } from './git-config'
+import type { Mapping } from './links'
 import { matchesSentryRepo } from './remote-match'
 import { getAllPages } from './sentry-api'
 
@@ -45,14 +46,14 @@ function linesOf(repo: OrcaProject, record: RepoRecord): string[] {
     : ["Pick a Sentry project (remote host, can't read git)"]
 }
 
-/** Repo mapping over the worker's storage, Orca's `project.list`, git config files and Sentry. */
 /** What a Repo mapping change would unlink, with the confirmation's text (§5.3). */
 export type Unlinking = { count: number; message: string | null }
 
+/** Repo mapping over the worker's storage, Orca's `project.list`, git config files and Sentry. */
 export function createRepoMapping(
   orca: OrcaWorkerApi,
   loadConnections: () => Promise<Connection[]>,
-  unlinking: (projectId: string, mapping: { connectionId: string; projectIds: string[] } | null) => Promise<Unlinking>
+  unlinking: (projectId: string, mapping: Mapping | null) => Promise<Unlinking>
 ) {
   const load = async (): Promise<Record<string, RepoRecord>> =>
     ((await orca.storage.get(STORAGE_KEY)) as Record<string, RepoRecord> | null) ?? {}

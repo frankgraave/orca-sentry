@@ -241,3 +241,52 @@ test("the status bar's click target opens the Issue screen with no list; an acti
   assert.ok(view.find({ type: 'Callout', label: 'Resolved NODE-7' }))
   await view.unmount()
 })
+
+test('Link to the shown worktree sends issue.link; once linked, the pill, Open <worktree> and Unlink with Undo show (§7.4)', async () => {
+  let linked = false
+  const linkedView = () =>
+    linked
+      ? { link: { worktree: { id: 'api-1', name: 'api-1' }, linked: true }, linkedHere: true, openWorktree: { id: 'api-1', name: 'api-1' } }
+      : {}
+  const { view, sent } = await openFirst({
+    'issue.get': (input: unknown) => ({ ok: true, issue: issueView((input as { issueId: string }).issueId, linkedView()) }),
+    'issue.link': () => {
+      linked = true
+      return { ok: true }
+    },
+    'issue.unlink': () => {
+      linked = false
+      return { ok: true, feedback: { id: 'f9', message: 'Unlinked from api-1' } }
+    },
+    'issue.openWorktree': { ok: true }
+  })
+  assert.equal(view.find({ type: 'Badge', text: 'Linked here' }), null)
+  assert.equal(view.find({ role: 'button', text: 'Open api-1' }), null)
+  await view.select({ type: 'Tabs', label: 'Details' }, 'info')
+  await view.press({ role: 'button', text: 'Link to api-1' })
+  assert.deepEqual(requestsOf(sent, 'issue.link'), [{ issueId: '1' }])
+
+  assert.equal(view.find({ type: 'Badge', text: 'Linked here' })?.props.tone, 'success')
+  await view.press({ role: 'button', text: 'Open api-1' })
+  assert.deepEqual(requestsOf(sent, 'issue.openWorktree'), [{ worktreeId: 'api-1' }])
+
+  await view.press({ role: 'button', text: 'Unlink from api-1' })
+  assert.ok(view.find({ type: 'Callout', label: 'Unlinked from api-1' }))
+  assert.ok(view.find({ role: 'button', text: 'Undo' }))
+  assert.ok(view.find({ role: 'button', text: 'Link to api-1' }))
+  await view.unmount()
+})
+
+test('on a target repo other than the shown repo, Link is hidden and the solid button opens the linked worktree (§7.4)', async () => {
+  const { view } = await openFirst({
+    'issue.get': {
+      ok: true,
+      issue: issueView('1', { link: null, linkedHere: true, openWorktree: { id: 'web-1', name: 'web-1' } })
+    }
+  })
+  await view.select({ type: 'Tabs', label: 'Details' }, 'info')
+  assert.equal(view.find({ role: 'button', text: /^Link to/ }), null)
+  assert.ok(view.find({ role: 'button', text: 'Open web-1' }))
+  assert.ok(view.find({ type: 'Badge', text: 'Linked here' }))
+  await view.unmount()
+})

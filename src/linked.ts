@@ -4,7 +4,7 @@ import type { LinkedQueue } from 'orca'
 import type { Connection } from './connections'
 import type { ShownWorktree } from './focus'
 import { toRow, type SentryIssue } from './inbox'
-import type { createLinks, Link } from './links'
+import { keyOf, type createLinks, type Link } from './links'
 import type { createSentryClient } from './sentry-client'
 import type { createSkips } from './skips'
 
@@ -22,7 +22,9 @@ type Deps = {
   onChanged: () => Promise<void> | void
 }
 
-const keyOf = (connectionId: string, issueId: string) => `${connectionId}:${issueId}`
+const issueKey = (connectionId: string, issueId: string) => keyOf({ connectionId, issueId })
+const issuePath = (connection: Connection, issueId: string) =>
+  `organizations/${connection.orgSlug}/issues/${encodeURIComponent(issueId)}/`
 
 export function createLinked({ client, links, skips, loadConnections, onChanged }: Deps) {
   /** What the last poll said about each Linked issue, by Connection and Sentry issue id. */
@@ -39,9 +41,10 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
   }
 
   /** Reads when a Linked issue last regressed. Only an issue showing `substatus=regressed` gets its
-   *  detail fetched (§6.4); a detail already in hand is used as it is. */
+   *  detail fetched (§6.4); a detail already in hand is used as it is. A regression comes with a new
+   *  event, so the detail is fetched again only once `lastSeen` moves. */
   async function checkRegression(connection: Connection, issue: Detail, background: boolean): Promise<void> {
-    const key = keyOf(connection.id, String(issue.id))
+    const key = issueKey(connection.id, String(issue.id))
     if (issue.substatus !== 'regressed') {
       regressions.delete(key)
       return
@@ -51,8 +54,7 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
       return
     }
     if (regressions.get(key)?.lastSeen === issue.lastSeen) return
-    const path = `organizations/${connection.orgSlug}/issues/${encodeURIComponent(String(issue.id))}/`
-    const detail = await client.get<Detail>(connection, path, [], { background })
+    const detail = await client.get<Detail>(connection, issuePath(connection, String(issue.id)), [], { background })
     if (detail.kind === 'ok') regressions.set(key, { lastSeen: issue.lastSeen, at: newestRegression(detail.body.activity) })
   }
   let polling: Promise<void> = Promise.resolve()
@@ -60,13 +62,12 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
   /** One detail fetch for an id the list didn't return (§6.2): a merge rewrites the links to the
    *  survivor, a 404 or 403 marks the link "Not found in Sentry". */
   async function fetchMissing(connection: Connection, issueId: string, background: boolean): Promise<void> {
-    const path = `organizations/${connection.orgSlug}/issues/${encodeURIComponent(issueId)}/`
-    const result = await client.get<Detail>(connection, path, [], { background })
-    const key = keyOf(connection.id, issueId)
+    const result = await client.get<Detail>(connection, issuePath(connection, issueId), [], { background })
+    const key = issueKey(connection.id, issueId)
     if (result.kind === 'ok') {
       const survivor = String(result.body.id)
       notFound.delete(key)
-      polled.set(keyOf(connection.id, survivor), result.body)
+      polled.set(issueKey(connection.id, survivor), result.body)
       await checkRegression(connection, result.body, background)
       if (survivor !== issueId) {
         polled.delete(key)
@@ -88,13 +89,15 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
       if (result.kind === 'ok') {
         const returned = new Set(result.body.map((i) => String(i.id)))
         for (const found of result.body) {
-          polled.set(keyOf(connection.id, String(found.id)), found)
-          notFound.delete(keyOf(connection.id, String(found.id)))
+          polled.set(issueKey(connection.id, String(found.id)), found)
+          notFound.delete(issueKey(connection.id, String(found.id)))
           await checkRegression(connection, found, background)
         }
         for (const id of chunk.filter((id) => !returned.has(id))) await fetchMissing(connection, id, background)
       } else if (result.kind === 'status' && result.status === 403) {
-        for (const id of chunk) await fetchMissing(connection, id, background)
+        // The rest of this Connection's Linked issues go one by one this round, too.
+        for (const id of issueIds.slice(at)) await fetchMissing(connection, id, background)
+        return
       } else {
         // Waiting, Unreachable or Rejected: the next round tries again (§6.5).
         return
@@ -124,7 +127,7 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
 
   /** A Linked issue as the Linked tab lists it: from the last poll, else from the link alone. */
   function rowOf(link: Link) {
-    const key = keyOf(link.connectionId, link.issueId)
+    const key = keyOf(link)
     const found = polled.get(key)
     if (found && !notFound.has(key)) return { ...toRow(found), notFound: false }
     return {
@@ -158,14 +161,14 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
     },
 
     /** The Regression warnings (§6.4), one per Sentry issue, newest `set_regression` first: a link
-     *  warns when its issue regressed after both its `linkedAt` and its `acknowledgedAt`. */
+     *  warns when its Sentry issue regressed after both its `linkedAt` and its `acknowledgedAt`. */
     async warnings(): Promise<{ issueId: string; shortId: string; at: number }[]> {
       const found = new Map<string, { issueId: string; shortId: string; at: number }>()
       for (const record of (await links.all()).values()) {
         for (const link of record.links) {
-          const at = regressions.get(keyOf(link.connectionId, link.issueId))?.at
+          const at = regressions.get(keyOf(link))?.at
           if (at == null || at <= link.linkedAt || (link.acknowledgedAt !== null && at <= link.acknowledgedAt)) continue
-          found.set(keyOf(link.connectionId, link.issueId), { issueId: link.issueId, shortId: link.shortId, at })
+          found.set(keyOf(link), { issueId: link.issueId, shortId: link.shortId, at })
         }
       }
       return [...found.values()].sort((a, b) => b.at - a.at)
@@ -174,7 +177,7 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
     /** Every Linked issue, in any worktree, as `connectionId:issueId`: the Inbox leaves them out. */
     async linkedKeys(): Promise<Set<string>> {
       const keys = new Set<string>()
-      for (const record of (await links.all()).values()) for (const l of record.links) keys.add(keyOf(l.connectionId, l.issueId))
+      for (const record of (await links.all()).values()) for (const l of record.links) keys.add(keyOf(l))
       return keys
     }
   }

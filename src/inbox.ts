@@ -2,6 +2,7 @@
 // order and "100+", §7.3 Skip): polled every 60 s and when the shown repo changes, kept in memory.
 import type { InboxView, IssueRow } from 'orca'
 import type { Connection } from './connections'
+import { keyOf } from './links'
 import type { RepoRecord } from './repo-mapping'
 import type { createSentryClient } from './sentry-client'
 import { nextCursor } from './sentry-api'
@@ -231,7 +232,7 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       )
       const skippedIds = new Set(active.map((s) => s.issueId))
       const linked = await linkedKeys()
-      const listed = cached ? cached.inbox.issues.filter((i) => !linked.has(`${connection.id}:${i.id}`)) : []
+      const listed = cached ? cached.inbox.issues.filter((i) => !linked.has(keyOf({ connectionId: connection.id, issueId: String(i.id) }))) : []
       const inboxIssues = listed.filter((i) => !skippedIds.has(String(i.id))).sort(byPriority)
       return {
         shownRepo: repo,

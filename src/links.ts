@@ -30,7 +30,13 @@ export type WorktreeRecord = { links: Link[]; metadata?: WorktreeMetadata }
 export type Mapping = { connectionId: string; projectIds: string[] }
 const covers = (mapping: Mapping, link: Link) => link.connectionId === mapping.connectionId && mapping.projectIds.includes(link.projectId)
 
-export const sameIssue = (a: Pick<Link, 'connectionId' | 'issueId'>, b: Pick<Link, 'connectionId' | 'issueId'>) =>
+/** One Sentry issue under one Connection: what a link is about. */
+export type IssueKey = Pick<Link, 'connectionId' | 'issueId'>
+
+/** The key the worker's maps and the Inbox use for a Sentry issue under a Connection. */
+export const keyOf = ({ connectionId, issueId }: IssueKey) => `${connectionId}:${issueId}`
+
+export const sameIssue = (a: IssueKey, b: IssueKey) =>
   a.connectionId === b.connectionId && a.issueId === b.issueId
 
 export function createLinks(orca: OrcaWorkerApi) {
@@ -77,7 +83,7 @@ export function createLinks(orca: OrcaWorkerApi) {
     },
 
     /** Deletes one link, never the Worktree metadata (§8.1); the deleted link, for Undo. */
-    remove(worktreeId: string, issue: Pick<Link, 'connectionId' | 'issueId'>): Promise<Link | undefined> {
+    remove(worktreeId: string, issue: IssueKey): Promise<Link | undefined> {
       return write(worktreeId, (record) => {
         const gone = record?.links.find((l) => sameIssue(l, issue))
         if (!record || !gone) return { record, result: undefined }
@@ -88,7 +94,7 @@ export function createLinks(orca: OrcaWorkerApi) {
     /** A merged Sentry issue (§6.2): every link to `from` now names the survivor. Where a worktree
      *  already links the survivor the two become one, with the earliest `linkedAt` and the latest
      *  `acknowledgedAt`. The project id stays: Sentry merges only within a project. */
-    async rewrite(from: Pick<Link, 'connectionId' | 'issueId'>, to: { issueId: string; shortId: string }): Promise<void> {
+    async rewrite(from: IssueKey, to: { issueId: string; shortId: string }): Promise<void> {
       for (const [worktreeId, stored] of await all()) {
         if (!stored.links.some((l) => sameIssue(l, from))) continue
         await write(worktreeId, (record) => {
@@ -121,7 +127,7 @@ export function createLinks(orca: OrcaWorkerApi) {
     },
 
     /** Opening the Issue screen acknowledges every link of the Sentry issue, in any worktree (§6.4). */
-    async acknowledge(issue: Pick<Link, 'connectionId' | 'issueId'>, at: number): Promise<void> {
+    async acknowledge(issue: IssueKey, at: number): Promise<void> {
       for (const [worktreeId, stored] of await all()) {
         if (!stored.links.some((l) => sameIssue(l, issue))) continue
         await write(worktreeId, (record) => ({
@@ -181,11 +187,13 @@ export function createLinks(orca: OrcaWorkerApi) {
       return count
     },
 
-    /** Writes a deleted link back unchanged (§7.4 Unlink Undo). */
-    restore(worktreeId: string, link: Link): Promise<void> {
+    /** Writes a deleted link back unchanged (§7.4 Unlink Undo); false when the worktree's record
+     *  is gone with the worktree, so no link comes back without its Worktree metadata. */
+    restore(worktreeId: string, link: Link): Promise<boolean> {
       return write(worktreeId, (record) => {
-        const links = (record?.links ?? []).filter((l) => !sameIssue(l, link))
-        return { record: { ...record, links: [...links, link] }, result: undefined }
+        if (!record) return { record, result: false }
+        const links = record.links.filter((l) => !sameIssue(l, link))
+        return { record: { ...record, links: [...links, link] }, result: true }
       })
     }
   }

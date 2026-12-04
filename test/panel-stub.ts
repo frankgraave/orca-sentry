@@ -25,6 +25,8 @@ export function stubWorker(answers: Record<string, unknown> = {}) {
     'connections.list': { connections: [] },
     'repos.scan': { ok: true },
     'repos.list': { repos: [] },
+    // No Repo mapping change unlinks anything unless a test says so (§5.3).
+    'repos.unlinking': { count: 0, message: null },
     ...answers
   }
   const requests = Object.fromEntries(

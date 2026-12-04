@@ -215,8 +215,9 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
   }
 
   /** The Issue screen's target repo (§7.4): the shown repo when its Repo mapping covers the Sentry
-   *  issue's project, otherwise the repo of the issue's most recently linked worktree, with that
-   *  worktree in place of the shown one. An unlinked issue's project is checked once fetched. */
+   *  issue's project, otherwise the repo of the Sentry issue's most recently linked worktree, with
+   *  that worktree in place of the shown one. An unlinked Sentry issue's project is checked once
+   *  fetched. */
   async function targetFor(issueId: string): Promise<Target | Refusal> {
     const repo = shown().repo
     const shownTarget = repo && (await mapped(repo))
@@ -267,7 +268,7 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     return worktree.hostId === 'local' ? { kind: 'worktree', worktree: view } : { kind: 'remote host', worktree: view }
   }
 
-  /** The file's real path in the shown worktree, symlinks resolved; null when the file isn't there
+  /** The file's real path in the worktree, symlinks resolved; null when the file isn't there
    *  or resolves outside the worktree. Frame filenames come from Sentry events, so they are not
    *  trusted (§7.4). */
   async function inWorktree(worktree: ShownWorktree, file: string): Promise<string | null> {
@@ -315,12 +316,32 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
     return { status: 'unresolved' }
   }
 
+  /** "linked in Orca" in the Activity timeline (§6.1, §7.4): every link of the Sentry issue, in any
+   *  worktree, named by its worktree. */
+  async function linkedActivity(...ids: string[]): Promise<ActivityView[]> {
+    let names = new Map<string, string>()
+    try {
+      names = new Map((await orca.host.call('workspace.list', {})).workspaces.map((w) => [w.id, w.name]))
+    } catch {
+      // The worktree id stands in for its name.
+    }
+    const found = (await Promise.all([...new Set(ids)].map((id) => links.ofIssue(id)))).flat()
+    return found.map(({ worktreeId, link }) => ({
+      id: `link:${worktreeId}`,
+      kind: 'linked',
+      text: `Linked in Orca to ${names.get(worktreeId) ?? worktreeId}`,
+      at: new Date(link.linkedAt).toISOString(),
+      by: null
+    }))
+  }
+
   /** Link / Unlink, the "Linked here" pill and Open <worktree> (§7.4). On the shown repo they
    *  follow the shown worktree; on a linked target repo, Link and Unlink are hidden and the pill
    *  and button name the linked worktree. */
   async function linkState({ connection, worktree, shownRepo }: Target, issueId: string) {
     const view = worktree && { id: worktree.id, name: worktree.name }
-    if (!shownRepo) return { link: null, linkedHere: true, openWorktree: view }
+    // "Linked here" names the linked worktree, so it shows only while that worktree exists.
+    if (!shownRepo) return { link: null, linkedHere: view !== null, openWorktree: view }
     if (!worktree || !view) return { link: null, linkedHere: false, openWorktree: null }
     const linked = (await links.read(worktree.id))?.links.some((l) => sameIssue(l, { connectionId: connection.id, issueId })) ?? false
     return { link: { worktree: view, linked }, linkedHere: linked, openWorktree: linked ? view : null }
@@ -360,8 +381,10 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       if (!mapping.projectIds.includes(String(detail.project.id))) {
         return refuse(`This Sentry issue isn't in ${repo.name}'s Sentry projects`)
       }
-      // Opening the Issue screen ends the Regression warning on every link of it (§6.4).
-      await links.acknowledge({ connectionId: connection.id, issueId: String(detail.id) }, Date.now())
+      // Opening the Issue screen ends the Regression warning on every link of it (§6.4), also on
+      // links still holding the old id of a merged Sentry issue (§6.2).
+      const now = Date.now()
+      for (const id of new Set([issueId, String(detail.id)])) await links.acknowledge({ connectionId: connection.id, issueId: id }, now)
       const frames = framesOf(event)
       const top = frames.find((frame) => frame.inApp)
       const location = top ? { file: top.file, line: top.line } : null
@@ -384,7 +407,9 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
           frames,
           steps: stepsOf(event),
           info: infoOf(detail, event, location),
-          activity: activityOf(detail.activity ?? []),
+          activity: [...activityOf(detail.activity ?? []), ...(await linkedActivity(issueId, String(detail.id)))].sort(
+            (a, b) => Date.parse(b.at) - Date.parse(a.at)
+          ),
           source: sourceAccess(target),
           ...(await linkState(target, String(detail.id)))
         }
@@ -397,8 +422,7 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       const target = await targetFor(issueId)
       if (!('connection' in target)) return target
       const { repo, mapping, connection, worktree } = target
-      if (!target.shownRepo) return refuse(`This Sentry issue isn't in ${repo.name}'s Sentry projects`)
-      if (!worktree) return refuse(`Open a worktree in ${repo.name} to link this Sentry issue`)
+      if (!target.shownRepo || !worktree) return refuse(`Open a worktree in ${repo.name} to link this Sentry issue`)
       const fetched = await fetchIssue(connection, issueId)
       if (!('detail' in fetched)) return fetched
       const { detail } = fetched
@@ -420,10 +444,9 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       if (!gone) return refuse(`This Sentry issue isn't linked to ${worktree.name}`)
       return {
         ok: true,
-        feedback: feedback(`Unlinked from ${worktree.name}`, async () => {
-          await links.restore(worktree.id, gone)
-          return { ok: true }
-        })
+        feedback: feedback(`Unlinked from ${worktree.name}`, async () =>
+          (await links.restore(worktree.id, gone)) ? { ok: true } : refuse(`${worktree.name} is no longer in Orca`)
+        )
       }
     },
 
@@ -519,7 +542,7 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       return result
     },
 
-    /** Opens a frame's file in the shown worktree, at the top (§7.4 item 3). */
+    /** Opens a frame's file in the Sentry issue's worktree (the target's, §7.4), at the top (item 3). */
     async openFile(issueId: string, file: string): Promise<Result> {
       const target = await targetFor(issueId)
       const worktree = 'connection' in target ? target.worktree : null
@@ -543,7 +566,7 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       }
     },
 
-    /** The source around `line` from the shown worktree on disk (§7.4 Trace). */
+    /** The source around `line` from the Sentry issue's worktree on disk (§7.4 Trace). */
     async source(issueId: string, file: string, line: number | null): Promise<{ ok: true; lines: SourceLine[] } | Refusal> {
       const target = await targetFor(issueId)
       const path = await inWorktree('connection' in target ? target.worktree : null, file)
