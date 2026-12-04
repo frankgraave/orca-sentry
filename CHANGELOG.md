@@ -2,6 +2,10 @@
 
 Sentry for Orca and its MCP proxy, `@frankgraave/sentry-for-orca-mcp`, share one version (spec §13.1). "Breaking" means a settings or storage migration, or an incompatible change to agent tool names or parameters.
 
+## 0.1.1
+
+- Licensed under MIT: `LICENSE`, the manifest's `license` field and the proxy package's, so the Orca plugin directory can list the plugin.
+
 ## 0.1.0
 
 First release.
