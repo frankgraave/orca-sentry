@@ -1,7 +1,7 @@
 // The plugin's worker (spec §3.2). It holds the plugin's state, makes every Sentry, git and storage
 // call, and runs all polling. Orca starts it when the plugin is enabled and keeps it running,
 // because the manifest declares a status bar item. Orca transpiles this file when it loads.
-import type { PanelScreen } from 'orca'
+import type { PanelScreen, Refused } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createConnections } from './connections'
 import { createRepoMapping } from './repo-mapping'
@@ -72,10 +72,43 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return { ok: true as const }
   })
   orca.panels.handle('repos.list', async () => ({ repos: await repos.list() }))
+  orca.panels.handle('repos.projects', ({ connectionId }) => repos.projects(connectionId))
+  /** Runs a repo change; when it went through, the panel lists the repos again. */
+  const afterRepoChange =
+    <I,>(change: (input: I) => Promise<{ ok: true } | Refused>) =>
+    async (input: I) => {
+      const result = await change(input)
+      if (result.ok) orca.panels.post('repos.changed', {})
+      return result
+    }
+  type RepoInput = { projectId: string }
+  type CandidateInput = { projectId: string; connectionId: string }
+  orca.panels.handle('repos.confirm', afterRepoChange(({ projectId, connectionId }: CandidateInput) => repos.confirm(projectId, connectionId)))
+  orca.panels.handle('repos.pick', afterRepoChange(({ projectId, connectionId }: CandidateInput) => repos.pick(projectId, connectionId)))
+  orca.panels.handle(
+    'repos.map',
+    afterRepoChange(({ projectId, connectionId, projectIds }: CandidateInput & { projectIds: string[] }) =>
+      repos.map(projectId, connectionId, projectIds)
+    )
+  )
+  orca.panels.handle('repos.detectAgain', afterRepoChange(({ projectId }: RepoInput) => repos.detectAgain(projectId)))
+  orca.panels.handle('repos.markNotUsingSentry', afterRepoChange(({ projectId }: RepoInput) => repos.markNotUsingSentry(projectId)))
+  orca.panels.handle(
+    'repos.unmarkNotUsingSentry',
+    afterRepoChange(async ({ projectId }: RepoInput) => {
+      const result = await repos.unmarkNotUsingSentry(projectId)
+      // Unmarking runs detection for the repo (§5.3).
+      if (result.ok) void scanRepos()
+      return result
+    })
+  )
 
   orca.panels.handle('connections.list', async () => ({ connections: await connections.views() }))
   orca.panels.handle('connections.orgs', ({ token }) => connections.orgs(token))
-  orca.panels.handle('connections.removal', ({ id }) => connections.removal(id))
+  orca.panels.handle('connections.removal', async ({ id }) => ({
+    ...connections.removal(id),
+    repoMappings: await repos.countFor(id)
+  }))
 
   /** Runs a Connection change; when it went through, redraws the status bar and tells the panel. */
   const afterConnectionChange =
@@ -117,7 +150,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   )
   orca.panels.handle(
     'connections.remove',
-    afterConnectionChange(({ id }: { id: string }) => connections.remove(id))
+    afterConnectionChange(async ({ id }: { id: string }) => {
+      // Its Repo mappings go first, so a failure leaves the Connection to remove again (§4.4).
+      await repos.removeConnection(id)
+      orca.panels.post('repos.changed', {})
+      return connections.remove(id)
+    })
   )
 
   orca.commands.register(STATUS_BAR_COMMAND, async () => {
@@ -139,6 +177,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   await readTokenRejected()
   await drawStatusBar()
+  await repos.forgetRemovedRepos()
   void scanRepos()
 }
 

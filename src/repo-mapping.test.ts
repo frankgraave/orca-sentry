@@ -97,3 +97,183 @@ test('a repo one Connection matches is saved as Mapped (auto), with origin as it
   })
   await worker.deactivate()
 })
+
+/** A second org on the fake, `other`, whose repo `acme/api` belongs to its project `api` (id 900). */
+function scriptOtherOrg() {
+  sentry.set('GET /api/0/organizations/other/repos/', [
+    { id: '77', name: 'acme/api', url: 'https://github.com/acme/api' }
+  ])
+  sentry.set('GET /api/0/organizations/other/code-mappings/', [{ projectId: '900', repoId: '77' }])
+  sentry.set('GET /api/0/organizations/other/projects/', [{ id: '900', slug: 'api' }])
+  sentry.set('GET /api/0/projects/other/api/repo/', [])
+}
+
+function otherConnection(id: string) {
+  return { ...connection(id, 'Other'), orgSlug: 'other', orgId: '42' }
+}
+
+test('a repo two Connections match is only Suggested; confirming saves that candidate with its remote', async () => {
+  scriptOtherOrg()
+  const path = await gitRepo('both', { origin: ORCA_SENTRY_REMOTE, upstream: 'git@github.com:acme/api.git' })
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'both', kind: 'git', hostId: 'local', path }],
+    connections: [connection('c1'), otherConnection('c2')]
+  })
+
+  const suggested = await row(worker, 'p1')
+  assert.equal(suggested?.status, 'Suggested')
+  assert.deepEqual(suggested?.candidates, [
+    { connection: { id: 'c1', name: 'OrcaSen' }, projects: [{ id: NODE, slug: 'node' }] },
+    { connection: { id: 'c2', name: 'Other' }, projects: [{ id: '900', slug: 'api' }] }
+  ])
+  assert.equal((host.data().storage.repos as Record<string, { mapping?: unknown }>).p1?.mapping, undefined)
+
+  assert.deepEqual(await worker.request('repos.confirm', { projectId: 'p1', connectionId: 'c2' }), { ok: true })
+  const confirmed = await row(worker, 'p1')
+  assert.equal(confirmed?.status, 'Mapped (auto)')
+  assert.deepEqual(confirmed?.projects, [{ id: '900', slug: 'api' }])
+  assert.deepEqual((host.data().storage.repos as Record<string, unknown>).p1, {
+    mapping: { connectionId: 'c2', projectIds: ['900'], origin: 'auto' },
+    mappedRemote: 'upstream'
+  })
+  await worker.deactivate()
+})
+
+const stored = (host: Awaited<ReturnType<typeof start>>['host']) =>
+  host.data().storage.repos as Record<string, Record<string, unknown>>
+
+test('a user edit is Mapped (manual) and keeps the mapped remote; Detect again with one match overwrites it (§5.3)', async () => {
+  const path = await gitRepo('orca-sentry', { mine: ORCA_SENTRY_REMOTE })
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }],
+    repos: {
+      p1: { mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'auto' }, mappedRemote: 'origin' }
+    }
+  })
+
+  assert.deepEqual(
+    await worker.request('repos.map', { projectId: 'p1', connectionId: 'c1', projectIds: [NODE, '4512542308237392'] }),
+    { ok: true }
+  )
+  assert.deepEqual(stored(host).p1, {
+    mapping: { connectionId: 'c1', projectIds: [NODE, '4512542308237392'], origin: 'manual' },
+    mappedRemote: 'origin'
+  })
+  assert.equal((await row(worker, 'p1'))?.status, 'Mapped (manual)')
+
+  assert.deepEqual(await worker.request('repos.detectAgain', { projectId: 'p1' }), { ok: true })
+  assert.deepEqual(stored(host).p1, {
+    mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'auto' },
+    mappedRemote: 'mine'
+  })
+  await worker.deactivate()
+})
+
+test('Detect again keeps a mapping when several Connections or none match, and shows why (§5.1)', async () => {
+  scriptOtherOrg()
+  const path = await gitRepo('both', { origin: ORCA_SENTRY_REMOTE, upstream: 'git@github.com:acme/api.git' })
+  const mapping = { mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'manual' }, mappedRemote: 'origin' }
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'both', kind: 'git', hostId: 'local', path }],
+    connections: [connection('c1'), otherConnection('c2')],
+    repos: { p1: mapping }
+  })
+
+  await worker.request('repos.detectAgain', { projectId: 'p1' })
+  assert.deepEqual(stored(host).p1, mapping)
+  const several = await row(worker, 'p1')
+  assert.equal(several?.status, 'Mapped (manual)')
+  assert.equal(several?.detected?.kind, 'several')
+
+  await worker.request('repos.pick', { projectId: 'p1', connectionId: 'c2' })
+  assert.deepEqual(stored(host).p1, {
+    mapping: { connectionId: 'c2', projectIds: ['900'], origin: 'auto' },
+    mappedRemote: 'upstream'
+  })
+
+  await writeFile(join(path, '.git', 'config'), '[core]\n\tbare = false\n')
+  await worker.request('repos.detectAgain', { projectId: 'p1' })
+  const none = await row(worker, 'p1')
+  assert.equal(none?.status, 'Mapped (auto)')
+  assert.deepEqual(none?.detected, { kind: 'none' })
+  await worker.deactivate()
+})
+
+test('a repo marked Not using Sentry loses its mapping and is never scanned; unmarking scans it again (§5.3)', async () => {
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }]
+  })
+  assert.equal((await row(worker, 'p1'))?.status, 'Mapped (auto)')
+
+  await worker.request('repos.markNotUsingSentry', { projectId: 'p1' })
+  assert.deepEqual(stored(host).p1, { notUsingSentry: true })
+  assert.equal((await row(worker, 'p1'))?.status, 'Not using Sentry')
+
+  await worker.request('repos.unmarkNotUsingSentry', { projectId: 'p1' })
+  assert.equal((await row(worker, 'p1'))?.status, 'Mapped (auto)')
+  await worker.deactivate()
+})
+
+test('repos on SSH or runtime hosts are never scanned, and say why (§5.1, §5.3)', async () => {
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const { worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'ssh:box', path }]
+  })
+
+  const unmapped = await row(worker, 'p1')
+  assert.equal(unmapped?.status, 'Not mapped')
+  assert.deepEqual(unmapped?.lines, ["Pick a Sentry project (remote host, can't read git)"])
+
+  await worker.request('repos.map', { projectId: 'p1', connectionId: 'c1', projectIds: [NODE] })
+  assert.deepEqual((await row(worker, 'p1'))?.lines, [
+    "Agent tools and Fix in worktree aren't available for remote hosts in v1"
+  ])
+  await worker.deactivate()
+})
+
+test('removing a Connection counts and deletes its Repo mappings (§4.4)', async () => {
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const { host, worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }]
+  })
+  assert.equal((await row(worker, 'p1'))?.status, 'Mapped (auto)')
+
+  assert.equal((await worker.request('connections.removal', { id: 'c1' })).repoMappings, 1)
+  await worker.request('connections.remove', { id: 'c1' })
+  assert.deepEqual(stored(host), {})
+  const { repos } = await worker.request('repos.list')
+  assert.equal(repos[0]?.status, 'Not mapped')
+  await worker.deactivate()
+})
+
+test('a repo gone from project.list loses its records at worker start, unless the list is empty (§5.4)', async () => {
+  const kept = { mapping: { connectionId: 'c1', projectIds: [NODE], origin: 'manual' } }
+  const path = await gitRepo('other', {})
+  const present = await start({
+    projects: [{ id: 'p2', name: 'other', kind: 'git', hostId: 'local', path }],
+    repos: { gone: kept, p2: kept }
+  })
+  assert.deepEqual(Object.keys(stored(present.host)), ['p2'])
+  await present.worker.deactivate()
+
+  const empty = await start({ projects: [], repos: { gone: kept } })
+  assert.deepEqual(Object.keys(stored(empty.host)), ['gone'])
+  await empty.worker.deactivate()
+})
+
+test("while a Connection can't be read, a single match waits instead of being saved", async () => {
+  scriptOtherOrg()
+  sentry.fail('GET /api/0/organizations/other/repos/', { status: 503 })
+  const path = await gitRepo('orca-sentry', { origin: ORCA_SENTRY_REMOTE })
+  const { worker } = await start({
+    projects: [{ id: 'p1', name: 'orca-sentry', kind: 'git', hostId: 'local', path }],
+    connections: [connection('c1'), otherConnection('c2')]
+  })
+
+  // The start-up scan met the 503; the next scan reads both and saves the match.
+  const { repos } = await worker.request('repos.list')
+  assert.equal(repos[0]?.status, 'Not mapped')
+  assert.equal((await row(worker, 'p1'))?.status, 'Mapped (auto)')
+  await worker.deactivate()
+})

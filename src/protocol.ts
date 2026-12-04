@@ -24,14 +24,36 @@ declare module 'orca' {
     connection?: { id: string; name: string }
     projects?: SentryProjectView[]
     /** The candidates of a Suggested repo. */
-    candidates?: { connection: { id: string; name: string }; projects: SentryProjectView[] }[]
+    candidates?: RepoCandidate[]
+    /** The last "Detect again" that kept the current mapping, shown under the row (§5.1). */
+    detected?: { kind: 'none' } | { kind: 'several'; candidates: RepoCandidate[] }
+    /** The lines under the row (§5.3). */
+    lines: string[]
   }
+  type RepoCandidate = { connection: { id: string; name: string }; projects: SentryProjectView[] }
 
   interface PluginRequests {
     /** Runs automatic mapping for every unmapped repo (§5.1); the panel asks when it opens. */
     'repos.scan': { output: { ok: true } }
     /** Every Orca repo with its status (§5.3). */
     'repos.list': { output: { repos: RepoRow[] } }
+    /** Confirms one candidate of a Suggested repo (§5.1). */
+    'repos.confirm': { input: { projectId: string; connectionId: string }; output: { ok: true } | Refused }
+    /** Picks a candidate from the last "Detect again" (§5.1). */
+    'repos.pick': { input: { projectId: string; connectionId: string }; output: { ok: true } | Refused }
+    /** Maps a repo by hand or edits its mapping: Mapped (manual) (§5.2, §5.3). */
+    'repos.map': {
+      input: { projectId: string; connectionId: string; projectIds: string[] }
+      output: { ok: true } | Refused
+    }
+    /** The projects a Connection's token can see (§5.2). */
+    'repos.projects': {
+      input: { connectionId: string }
+      output: { ok: true; projects: SentryProjectView[] } | Refused
+    }
+    'repos.detectAgain': { input: { projectId: string }; output: { ok: true } | Refused }
+    'repos.markNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
+    'repos.unmarkNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
     /** Every Connection, in the order they were added. */
     'connections.list': { output: { connections: ConnectionView[] } }
     /** The orgs a pasted token reaches, for the Add form's org picker (§4.1 step 2). */
