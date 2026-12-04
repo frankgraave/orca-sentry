@@ -59,6 +59,14 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
   }
   let polling: Promise<void> = Promise.resolve()
 
+  /** When the link's Sentry issue regressed, if that is after both its `linkedAt` and its
+   *  `acknowledgedAt` (§6.4); null when it doesn't warn. */
+  function warningAt(link: Link): number | null {
+    const at = regressions.get(keyOf(link))?.at
+    if (at == null || at <= link.linkedAt || (link.acknowledgedAt !== null && at <= link.acknowledgedAt)) return null
+    return at
+  }
+
   /** One detail fetch for an id the list didn't return (§6.2): a merge rewrites the links to the
    *  survivor, a 404 or 403 marks the link "Not found in Sentry". */
   async function fetchMissing(connection: Connection, issueId: string, background: boolean): Promise<void> {
@@ -166,13 +174,15 @@ export function createLinked({ client, links, skips, loadConnections, onChanged 
       const found = new Map<string, { issueId: string; shortId: string; at: number }>()
       for (const record of (await links.all()).values()) {
         for (const link of record.links) {
-          const at = regressions.get(keyOf(link))?.at
-          if (at == null || at <= link.linkedAt || (link.acknowledgedAt !== null && at <= link.acknowledgedAt)) continue
-          found.set(keyOf(link), { issueId: link.issueId, shortId: link.shortId, at })
+          const at = warningAt(link)
+          if (at !== null) found.set(keyOf(link), { issueId: link.issueId, shortId: link.shortId, at })
         }
       }
       return [...found.values()].sort((a, b) => b.at - a.at)
     },
+
+    /** Whether this link's Regression warning is active (§6.4). */
+    warns: (link: Link) => warningAt(link) !== null,
 
     /** Every Linked issue, in any worktree, as `connectionId:issueId`: the Inbox leaves them out. */
     async linkedKeys(): Promise<Set<string>> {

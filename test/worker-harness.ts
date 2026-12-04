@@ -1,5 +1,6 @@
 // The worker as worker tests start it (spec §12.2): against the fake Sentry, with the repo `api`
 // mapped under Connection c1 and focused on worktree api-1.
+import { mkdtempSync, rmSync } from 'node:fs'
 import { mock } from 'node:test'
 import { afterEach, assert, beforeEach, mockHost, mountWorker } from 'orca/testing'
 import * as main from '../src/worker'
@@ -17,12 +18,18 @@ const started: { deactivate(): unknown }[] = []
 
 /** Starts a fake Sentry before each test and points the worker at it; resets fake timers after. */
 export function useFakeSentry(): void {
+  const realHome = process.env.HOME
   beforeEach(async () => {
     sentry = await startFakeSentry()
     process.env.ORCA_SENTRY_TEST_BASE_URL = sentry.url
+    // The worker's agent socket goes in a HOME of the test's own (§10.1), short enough for a
+    // socket path, never in the real one.
+    process.env.HOME = mkdtempSync('/tmp/sfo-')
   })
   afterEach(async () => {
     for (const worker of started.splice(0)) await worker.deactivate()
+    rmSync(process.env.HOME!, { recursive: true, force: true })
+    process.env.HOME = realHome
     delete process.env.ORCA_SENTRY_TEST_BASE_URL
     mock.timers.reset()
     await sentry.close()
