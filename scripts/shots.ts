@@ -7,8 +7,9 @@
 // 1. `orca plugin shot --scenario listing-*` draws the panel from made-up demo data
 //    (src/listing-scenarios.ts). Orca draws these inside its own window, so the script waits until
 //    you minimize it.
-// 2. Orca's browser lays each panel shot out on a 1280×800 canvas (scripts/shots/*.html) and
-//    captures it at 2× (2560×1600), scaled down where a file would pass the directory's limit.
+// 2. Orca's browser lays each panel shot out on a 1280×800 canvas (scripts/shots/*.html), captures
+//    it at 2× and scales it down to 1280×800. The directory holds back versions with large images
+//    for review ("size"), so the images stay at the directory's smallest screenshot size.
 import { execFile } from 'node:child_process'
 import { access, mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -55,9 +56,11 @@ const SHOTS = [
   }
 ]
 const COVER_SCENARIO = 'listing-inbox'
-/** The directory's limits per image (manifest schema), and the widths to scale down to, keeping 16:10. */
-const SCREENSHOT = { limitKb: 1536, widths: [1920, 1280] }
-const COVER = { limitKb: 1024, widths: [1600, 1280] }
+/** The width every image is scaled down to (16:10, so 1280×800), and the directory's limit per image
+ *  (manifest schema). */
+const WIDTH = 1280
+const SCREENSHOT = { limitKb: 1536 }
+const COVER = { limitKb: 1024 }
 /** How long the script waits for Orca's window to be minimized. */
 const MINIMIZE_WAIT_MS = 2 * 60_000
 
@@ -97,16 +100,13 @@ async function panel(scenario: string): Promise<string> {
 const kb = async (path: string) => (await stat(path)).size / 1024
 const sips = (args: string[]) => run('sips', args)
 
-/** Captures a layout at 2560×1600, once its panel image has loaded; scales it down to the kind's
- *  widths until it fits the kind's limit. */
-async function capture(page: string, url: string, out: string, { limitKb, widths }: typeof SCREENSHOT): Promise<void> {
+/** Captures a layout at 2560×1600, once its panel image has loaded, and scales it down to WIDTH;
+ *  throws if it still passes the kind's limit. */
+async function capture(page: string, url: string, out: string, { limitKb }: typeof SCREENSHOT): Promise<void> {
   await call(['goto', '--page', page, '--url', url])
   await call(['exec', '--page', page, '--command', `wait --fn ${JSON.stringify("document.getElementById('panel').complete")}`])
   await call(['exec', '--page', page, '--command', `screenshot #canvas ${JSON.stringify(out)}`])
-  for (const width of widths) {
-    if ((await kb(out)) <= limitKb) return
-    await sips(['--resampleWidth', String(width), out])
-  }
+  await sips(['--resampleWidth', String(WIDTH), out])
   if ((await kb(out)) > limitKb) throw new Error(`${out} is ${Math.round(await kb(out))} KB, over ${limitKb} KB`)
 }
 
