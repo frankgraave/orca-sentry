@@ -41,12 +41,12 @@ test('serves the recorded fixtures by default, with region and paging URLs point
     assert.equal(org.links.regionUrl, sentry.url)
 
     const repos = await fetch(`${sentry.url}/api/0/organizations/orcasen/repos/`)
-    assert.equal(repos.headers.get('X-Hits'), '0')
+    assert.equal(repos.headers.get('X-Hits'), '1')
     assert.ok(
       repos.headers.get('Link')?.startsWith(`<${sentry.url}/api/0/organizations/orcasen/repos/?`),
       repos.headers.get('Link') ?? 'no Link header'
     )
-    assert.deepEqual(await repos.json(), [])
+    assert.deepEqual((await repos.json()).map((repo: { name: string }) => repo.name), ['frankgraave/orca-sentry'])
   } finally {
     await sentry.close()
   }
