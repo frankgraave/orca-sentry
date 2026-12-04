@@ -3,8 +3,23 @@
   "status": 200,
   "headers": {
     "link": "<https://de.sentry.io/api/0/organizations/orcasen/repos/?&cursor=100:-1:1>; rel=\"previous\"; results=\"false\"; cursor=\"100:-1:1\", <https://de.sentry.io/api/0/organizations/orcasen/repos/?&cursor=100:1:0>; rel=\"next\"; results=\"false\"; cursor=\"100:1:0\"",
-    "x-hits": "0",
+    "x-hits": "1",
     "x-max-hits": "1000"
   },
-  "body": []
+  "body": [
+    {
+      "id": "2144128",
+      "name": "frankgraave/orca-sentry",
+      "url": "https://github.com/frankgraave/orca-sentry",
+      "provider": {
+        "id": "integrations:github",
+        "name": "GitHub"
+      },
+      "status": "active",
+      "dateCreated": "2026-12-04T10:03:05.922015Z",
+      "integrationId": "570992",
+      "externalSlug": "frankgraave/orca-sentry",
+      "externalId": "1480876565"
+    }
+  ]
 }

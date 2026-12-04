@@ -4,5 +4,34 @@
   "headers": {
     "link": "<https://de.sentry.io/api/0/organizations/orcasen/code-mappings/?&cursor=100:-1:1>; rel=\"previous\"; results=\"false\"; cursor=\"100:-1:1\", <https://de.sentry.io/api/0/organizations/orcasen/code-mappings/?&cursor=100:1:0>; rel=\"next\"; results=\"false\"; cursor=\"100:1:0\""
   },
-  "body": []
+  "body": [
+    {
+      "id": "246829",
+      "projectId": "4512539982823504",
+      "projectSlug": "node",
+      "repoId": "2144128",
+      "repoName": "frankgraave/orca-sentry",
+      "integrationId": "570992",
+      "provider": {
+        "key": "github",
+        "slug": "github",
+        "name": "GitHub",
+        "canAdd": true,
+        "canDisable": false,
+        "features": [
+          "codeowners",
+          "commits",
+          "issue-basic",
+          "issue-sync",
+          "stacktrace-link"
+        ],
+        "aspects": {}
+      },
+      "stackRoot": "",
+      "sourceRoot": "",
+      "defaultBranch": "main",
+      "automaticallyGenerated": false,
+      "hasCodeOwner": false
+    }
+  ]
 }
