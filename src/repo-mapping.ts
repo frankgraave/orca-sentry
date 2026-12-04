@@ -1,6 +1,6 @@
 // Repo mapping (spec §5): which Sentry projects belong to each Orca repo, under one Connection.
 // Repo states and Repo mappings live together under one `storage` key (§2.1 key layout).
-import type { RepoRow } from 'orca'
+import type { OnMergeAction, RepoRow } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { refuse, REMOVED, tokenKey, type Connection, type Refusal } from './connections'
 import { readRemotes, type Remote } from './git-config'
@@ -23,7 +23,13 @@ export type RepoRecord = {
   suggested?: Candidate[]
   /** Repo status `Not using Sentry`. */
   notUsingSentry?: true
+  /** The On-merge action (§9.1), stored only when changed from `next-release`. */
+  onMerge?: 'resolve' | 'off'
 }
+
+export type { OnMergeAction }
+/** A repo's On-merge action (§9.1). */
+export const onMergeOf = (record: RepoRecord | undefined): OnMergeAction => record?.onMerge ?? 'next-release'
 
 type OrcaProject = { id: string; name: string; kind: 'git' | 'folder'; hostId: string; path: string }
 type SentryRepo = { id: string; name: string; url?: string | null }
@@ -154,11 +160,14 @@ export function createRepoMapping(
     { kind: 'several'; candidates: Candidate[] } | { kind: 'none' } | { kind: 'confirm'; candidate: Candidate; message: string }
   >()
 
-  /** Changes one repo's record; a change ends any "Detect again" result shown under it. */
+  /** Changes one repo's record; a change ends any "Detect again" result shown under it. A new
+   *  Repo mapping keeps the repo's On-merge action; without one the action goes (§5.3). */
   function change(projectId: string, next: (record: RepoRecord) => RepoRecord): Promise<void> {
     detected.delete(projectId)
     return write((records) => {
-      records[projectId] = next(records[projectId] ?? {})
+      const before = records[projectId] ?? {}
+      const after = next(before)
+      records[projectId] = after.mapping && before.onMerge ? { ...after, onMerge: before.onMerge } : after
     })
   }
 
@@ -292,6 +301,19 @@ export function createRepoMapping(
       return { ok: true }
     },
 
+    /** Sets a mapped repo's On-merge action (§9.1); the default isn't stored. */
+    async setOnMerge(projectId: string, action: OnMergeAction): Promise<Result> {
+      let mapped = false
+      await write((records) => {
+        const record = records[projectId]
+        if (!record?.mapping) return
+        mapped = true
+        const { onMerge: _old, ...rest } = record
+        records[projectId] = action === 'next-release' ? rest : { ...rest, onMerge: action }
+      })
+      return mapped ? { ok: true } : { ok: false, message: "This repo isn't mapped to Sentry" }
+    },
+
     /** Back to Not mapped; automatic mapping runs for it again (§5.3). */
     async unmarkNotUsingSentry(projectId: string): Promise<Result> {
       await change(projectId, () => ({}))
@@ -392,7 +414,8 @@ export function createRepoMapping(
             ...common,
             status: origin === 'auto' ? 'Mapped (auto)' : 'Mapped (manual)',
             connection: { id: connectionId, name: nameOf(connectionId) },
-            projects: projectsOf(connectionId, projectIds)
+            projects: projectsOf(connectionId, projectIds),
+            onMerge: onMergeOf(record)
           }
         }
         if (record.notUsingSentry) return { ...common, status: 'Not using Sentry' }

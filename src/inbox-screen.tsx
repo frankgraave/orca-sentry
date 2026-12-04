@@ -26,6 +26,7 @@ import {
   type OrcaNode
 } from 'orca'
 import { FeedbackCallout, openIssue } from './issue-screen'
+import { OnMergeBanners } from './on-merge-banners'
 import './protocol'
 import { REASONS, UNRESOLVED } from './reasons'
 
@@ -166,13 +167,14 @@ function Updated({ view }: { view: InboxView }) {
   )
 }
 
-export function InboxScreen({ openSettings }: { openSettings: (tab?: 'connections') => void }) {
+export function InboxScreen({ openSettings }: { openSettings: (tab?: 'connections' | 'repos') => void }) {
   const view = read(inboxView)
   if (view === undefined) return <Skeleton lines={3} label="Loading the Inbox" />
   if (!view.shownRepo) {
     return (
       <Stack gap="md">
         <Header title="Sentry" openSettings={() => openSettings()} />
+        <OnMergeBanners banners={view.banners} openRepos={() => openSettings('repos')} />
         <EmptyState icon="bug" title="Open a worktree in a repo that uses Sentry" />
       </Stack>
     )
@@ -180,6 +182,7 @@ export function InboxScreen({ openSettings }: { openSettings: (tab?: 'connection
   return (
     <Stack gap="md">
       <Header title={`Sentry · ${view.shownRepo.name}`} subtitle={<Updated view={view} />} openSettings={() => openSettings()} />
+      <OnMergeBanners banners={view.banners} openRepos={() => openSettings('repos')} />
       <FeedbackCallout />
       <Body view={view} projectId={view.shownRepo.projectId} openSettings={openSettings} />
     </Stack>
@@ -193,7 +196,7 @@ function Body({
 }: {
   view: InboxView
   projectId: string
-  openSettings: (tab?: 'connections') => void
+  openSettings: (tab?: 'connections' | 'repos') => void
 }) {
   if (view.connection?.status === 'Rejected') {
     return (

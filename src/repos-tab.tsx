@@ -1,5 +1,6 @@
 // Settings → Repos (spec §5.3): every Orca repo with its Repo mapping status, and its actions:
-// confirm a suggestion, map by hand, edit projects, Detect again, mark / unmark Not using Sentry.
+// confirm a suggestion, map by hand, edit projects, Detect again, mark / unmark Not using Sentry, and
+// a mapped repo's On-merge action (§9.1).
 import {
   atom,
   Badge,
@@ -19,6 +20,7 @@ import {
   Text,
   update,
   type ConnectionView,
+  type OnMergeAction,
   type RepoCandidate,
   type RepoRow,
   type RepoStatus,
@@ -92,6 +94,13 @@ async function sendRepoAction(
   }
 }
 
+/** The On-merge action dropdown's options (§9.1). */
+const ON_MERGE: { value: OnMergeAction; label: string }[] = [
+  { value: 'next-release', label: 'Resolve in next release' },
+  { value: 'resolve', label: 'Resolve' },
+  { value: 'off', label: 'Off' }
+]
+
 const describe = (projects: SentryProjectView[]) => projects.map(({ slug }) => slug).join(', ')
 
 /** The Repos tab; `connections` are the Connections a repo can be mapped under. */
@@ -135,6 +144,19 @@ function RepoCard({ repo, connections }: { repo: RepoRow; connections: Connectio
         </Row>
         {mapped && repo.connection ? (
           <Text muted size="sm">{`${repo.connection.name} · ${describe(repo.projects ?? [])}`}</Text>
+        ) : null}
+        {mapped && repo.onMerge ? (
+          <Select
+            label="On merge"
+            value={repo.onMerge}
+            options={ON_MERGE}
+            disabled={waiting}
+            onChange={(action) =>
+              void sendRepoAction(repo.projectId, () =>
+                plugin.request('repos.setOnMerge', { ...id, action: action as OnMergeAction })
+              )
+            }
+          />
         ) : null}
         {repo.lines.map((line) => (
           <Text key={line} muted size="sm">

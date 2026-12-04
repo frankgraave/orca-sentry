@@ -54,7 +54,9 @@ test('with no shown repo, the Inbox asks to open a worktree in a repo that uses 
     { name: 'connections.list' },
     { name: 'repos.list' },
     { name: 'repos.scan' },
-    { name: 'panel.takeTarget' }
+    { name: 'panel.takeTarget' },
+    // Showing the panel marks every On-merge run seen (§6.7).
+    { name: 'panel.visible', input: { visible: true } }
   ])
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])

@@ -33,7 +33,8 @@ const SHOWN: InboxView = {
   mine: { rows: [row('9', 'Error: session expired', 'ongoing', 'src/auth.ts', 2, 50)], count: '1' },
   linked: { rows: [], count: '0', note: null },
   skipped: 1,
-  noAccess: false
+  noAccess: false,
+  banners: []
 }
 
 /** The recorded regressed Sentry issue NODE-3, as the Issue screen shows it. */
@@ -174,6 +175,30 @@ export default defineCheck({
     }
   },
   'inbox-filled': { requests: { 'inbox.get': SHOWN } },
+  // A merge resolved two Linked issues, skipped one and fell back for another (§9.5).
+  'on-merge-banner': {
+    requests: {
+      'inbox.get': {
+        ...SHOWN,
+        banners: [
+          {
+            worktreeId: 'api-1',
+            repoId: 'api',
+            title: 'api-1 in api merged at 1a2b3c4',
+            state: 'done',
+            lines: [
+              'Resolved in next release: NODE-3, NODE-2',
+              'No release yet, resolved directly: NODE-1',
+              'Skipped NODE-9: already resolved'
+            ],
+            undo: true,
+            change: true,
+            dismiss: true
+          }
+        ]
+      }
+    }
+  },
   'inbox-empty': { requests: { 'inbox.get': { ...SHOWN, inbox: { rows: [], count: '0' }, skipped: 0 } } },
   // Unreachable keeps the cached list and says when it was last updated (§7.3).
   'inbox-unreachable': {

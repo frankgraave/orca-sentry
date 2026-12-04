@@ -1,6 +1,6 @@
 // Thin panel tests for the Inbox screen (spec §7.3) against a worker stubbed at plugin.request:
 // what each state shows, and which request each control sends.
-import type { InboxView, IssueRow } from 'orca'
+import type { InboxView, IssueRow, OnMergeBanner } from 'orca'
 import { assert, mount, test } from 'orca/testing'
 import { NO_SHOWN_REPO, stubWorker } from '../test/panel-stub'
 import * as panel from './panel'
@@ -182,5 +182,77 @@ test('with no shown worktree the Linked tab asks to open one; on a remote host i
   view = await mount(panel, { host })
   await view.select({ type: 'Tabs', label: 'Queue' }, 'linked')
   assert.match(view.find({ type: 'ListItem', label: 'Error 5' })!.text, /Resolve on merge isn't available for remote-host worktrees in v1/)
+  await view.unmount()
+})
+
+type Mounted = Awaited<ReturnType<typeof mount>>
+const calloutOf = (view: Mounted, title: string) => view.findAll({ type: 'Callout' }).find((c) => c.props.title === title)
+
+const banner = (worktreeId: string, fields: Partial<OnMergeBanner> = {}): OnMergeBanner => ({
+  worktreeId,
+  repoId: 'api',
+  title: `${worktreeId} in api merged at 1a2b3c4`,
+  state: 'done',
+  lines: ['Resolved in next release: NODE-1', 'Skipped NODE-2: already resolved'],
+  undo: true,
+  change: true,
+  dismiss: true,
+  ...fields
+})
+
+test('an On-merge banner sits above the tabs, with Undo, Change and Dismiss (§7.3, §9.5)', async () => {
+  const { host, sent } = stubWorker({ 'inbox.get': shown({ banners: [banner('api-1')] }), 'onMerge.undo': { ok: true }, 'onMerge.dismiss': { ok: true } })
+  const view = await mount(panel, { host })
+
+  const callout = calloutOf(view, 'api-1 in api merged at 1a2b3c4')
+  assert.equal(callout?.props.tone, 'success')
+  assert.ok(view.find({ text: 'Resolved in next release: NODE-1' }))
+  assert.ok(view.find({ text: 'Skipped NODE-2: already resolved' }))
+  await view.press({ role: 'button', text: 'Undo' })
+  await view.press({ role: 'button', text: 'Dismiss' })
+  assert.deepEqual(
+    sent.filter(({ name }) => name.startsWith('onMerge.')),
+    [
+      { name: 'onMerge.undo', input: { worktreeId: 'api-1' } },
+      { name: 'onMerge.dismiss', input: { worktreeId: 'api-1' } }
+    ]
+  )
+  // Change opens Settings → Repos, where the On-merge dropdown is.
+  await view.press({ role: 'button', text: 'Change' })
+  assert.ok(view.find({ role: 'button', text: 'Back' }))
+  await view.unmount()
+})
+
+test('a pending banner offers Undo and Change; an Undo pending one no buttons (§9.5)', async () => {
+  const { host } = stubWorker({
+    'inbox.get': shown({
+      banners: [
+        banner('api-1', { state: 'pending', lines: ['On merge pending'], dismiss: false }),
+        banner('api-2', { state: 'undo pending', lines: ['Undo pending'], undo: false, change: false, dismiss: false })
+      ]
+    })
+  })
+  const view = await mount(panel, { host })
+  assert.equal(calloutOf(view, 'api-1 in api merged at 1a2b3c4')?.props.tone, 'warning')
+  assert.deepEqual(view.findAll({ role: 'button', text: /^(Undo|Change|Dismiss)$/ }).map((b) => b.text), ['Undo', 'Change'])
+  assert.ok(view.find({ text: 'Undo pending' }))
+  await view.unmount()
+})
+
+test('with three or more banners, the newest shows plus "N more on-merge results"; banners show without a shown repo (§7.3)', async () => {
+  const { host } = stubWorker({ 'inbox.get': { ...NO_SHOWN_REPO, banners: [banner('a'), banner('b'), banner('c')] } })
+  const view = await mount(panel, { host })
+  assert.equal(view.findAll({ type: 'Callout' }).length, 1)
+  assert.ok(calloutOf(view, 'a in api merged at 1a2b3c4'))
+  await view.press({ role: 'button', text: '2 more on-merge results' })
+  assert.equal(view.findAll({ type: 'Callout' }).length, 3)
+  await view.unmount()
+})
+
+test('a refused Undo shows under its On-merge banner (§9.5)', async () => {
+  const { host } = stubWorker({ 'inbox.get': shown({ banners: [banner('api-1')] }), 'onMerge.undo': { ok: false, message: 'There is nothing to undo' } })
+  const view = await mount(panel, { host })
+  await view.press({ role: 'button', text: 'Undo' })
+  assert.equal(view.find({ text: 'There is nothing to undo' })?.props.tone, 'danger')
   await view.unmount()
 })
