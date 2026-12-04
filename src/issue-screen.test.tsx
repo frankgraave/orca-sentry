@@ -184,6 +184,17 @@ test('with no shown worktree or a remote one, the source view and file button sa
   await view.unmount()
 })
 
+test("a file that isn't in the worktree disables the file button; a frame's refusal stays in the source view (§7.4)", async () => {
+  const missing = { ok: false, message: "src/checkout/pay.ts isn't in this worktree" }
+  const { view } = await openFirst({ 'issue.source': missing, 'issue.openFile': missing })
+  assert.ok(view.find({ text: "src/checkout/pay.ts isn't in this worktree" }))
+  assert.equal(view.find({ role: 'button', text: 'src/checkout/pay.ts:88' })?.disabled, true)
+
+  await view.press({ type: 'ListItem', label: 'charge()' })
+  assert.equal(view.find({ type: 'Callout', label: "src/checkout/pay.ts isn't in this worktree" }), null)
+  await view.unmount()
+})
+
 test('Steps, Info and Activity; a comment is posted and its text kept until it goes through (§7.4)', async () => {
   let posts = 0
   const { view, sent } = await openFirst({

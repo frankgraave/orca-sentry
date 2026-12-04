@@ -167,6 +167,26 @@ test("Take assigns the Connection's user; Undo restores the previous assignee or
   }
 })
 
+test('Take moves the Sentry issue from the Inbox to Mine at once; Undo moves it back (§6.3, §7.4)', async () => {
+  sentry.set(PUT, {})
+  const ISSUES = 'GET /api/0/organizations/{org}/issues/'
+  sentry.set(`${ISSUES}?query=is:unresolved is:unassigned substatus:[new,regressed,escalating]`, [{ ...issueRow(NODE_3) }], { status: 200 })
+  sentry.set(`${ISSUES}?query=is:unresolved assigned:me`, [], { status: 200 })
+  const { worker } = await startWorker()
+  const lists = async () => {
+    const view = await worker.request('inbox.get')
+    return { inbox: view.inbox?.rows.map((row) => row.id), mine: view.mine?.rows.map((row) => row.id) }
+  }
+  assert.deepEqual(await lists(), { inbox: [NODE_3], mine: [] })
+
+  const acted = await worker.request('issue.act', { issueId: NODE_3, action: 'take' })
+  assert.ok(acted.ok)
+  assert.deepEqual(await lists(), { inbox: [], mine: [NODE_3] })
+  await worker.request('issue.undo', { feedbackId: acted.feedback.id })
+  assert.deepEqual(await lists(), { inbox: [NODE_3], mine: [] })
+  await worker.deactivate()
+})
+
 test('Resolve takes the Sentry issue out of the Inbox at once (§6.3, §7.4)', async () => {
   sentry.set(PUT, {})
   sentry.set('GET /api/0/organizations/{org}/issues/', [{ ...issueRow(NODE_3) }], { status: 200 })

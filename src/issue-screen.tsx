@@ -71,6 +71,13 @@ export function openIssue(issueId: string, list: string[] | null): void {
 export function closeIssue(): void {
   set(openedIssue, null)
   set(loaded, null)
+  dropRefusal()
+}
+
+/** A refusal is about the Sentry issue on show; it goes when another shows. A result keeps its
+ *  Undo (§7.2). */
+function dropRefusal(): void {
+  if (read(notice)?.kind === 'refused') set(notice, null)
 }
 
 function load(issueId: string): void {
@@ -98,6 +105,7 @@ function neighbour(opened: Opened, direction: 1 | -1): string | null {
 function go(issueId: string | null): void {
   if (!issueId) return closeIssue()
   update(openedIssue, (opened) => (opened ? { ...opened, issueId } : opened))
+  dropRefusal()
   load(issueId)
 }
 
@@ -138,9 +146,11 @@ export function FeedbackCallout() {
   if (shown.kind === 'refused') {
     return (
       <Callout tone="danger" title={shown.message}>
-        <Button size="xs" variant="ghost" onPress={dismiss}>
-          Dismiss
-        </Button>
+        <Row gap="xs">
+          <Button size="xs" variant="ghost" onPress={dismiss}>
+            Dismiss
+          </Button>
+        </Row>
       </Callout>
     )
   }
@@ -190,10 +200,19 @@ function loadSource(issue: IssueView): void {
   })
 }
 
-function openFile(file: string): void {
+/** Opens `file` from the shown worktree. A frame's refusal shows in the source view under it,
+ *  so only the header button's refusal gets the Callout. */
+function openFile(file: string, { quiet = false } = {}): void {
   void plugin.request('issue.openFile', { file }).then((result) => {
-    if (!result.ok) set(notice, { kind: 'refused', message: result.message })
+    if (!result.ok && !quiet) set(notice, { kind: 'refused', message: result.message })
   })
+}
+
+/** Why the crash file can't open: no source at all, or the source view already found it missing. */
+function fileUnavailable(issue: IssueView): string | null {
+  const shownSource = read(source)
+  const at = issue.location && `${issue.location.file}:${issue.location.line}`
+  return noSource(issue) ?? (shownSource?.error && shownSource.key === at ? shownSource.error : null)
 }
 
 export function IssueScreen() {
@@ -259,7 +278,7 @@ function Stat({ label, value }: { label: string; value: OrcaNode }) {
 function IssueBody({ issue }: { issue: IssueView }) {
   const reason = REASONS[issue.substatus ?? '']
   const waiting = read(busy)
-  const unavailable = noSource(issue)
+  const unavailable = fileUnavailable(issue)
   return (
     <Stack gap="md">
       <Stack gap="xs">
@@ -334,7 +353,7 @@ function Trace({ issue }: { issue: IssueView }) {
   const unavailable = noSource(issue)
   const pick = (frame: FrameView) => {
     set(selectedFrame, issue.frames.indexOf(frame))
-    openFile(frame.file)
+    openFile(frame.file, { quiet: true })
     loadSource(issue)
   }
   return (
@@ -451,16 +470,18 @@ function Activity({ issue }: { issue: IssueView }) {
           Comment
         </Button>
       </Row>
-      <List label="Activity">
-        {issue.activity.map((item) => (
-          <ListItem key={item.id} icon={ACTIVITY_ICONS[item.kind]} title={item.text}>
-            <Text size="xs" muted>
-              {item.by ? `${item.by} · ` : ''}
-              <RelativeTime at={Date.parse(item.at)} format="short" muted />
-            </Text>
-          </ListItem>
-        ))}
-      </List>
+      <Box border radius="md" paddingX="xs" paddingY="xs">
+        <List label="Activity">
+          {issue.activity.map((item) => (
+            <ListItem key={item.id} icon={ACTIVITY_ICONS[item.kind]} title={item.text}>
+              <Text size="xs" muted>
+                {item.by ? `${item.by} · ` : ''}
+                <RelativeTime at={Date.parse(item.at)} format="short" muted />
+              </Text>
+            </ListItem>
+          ))}
+        </List>
+      </Box>
     </Stack>
   )
 }

@@ -340,14 +340,18 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
         const prior = detail.assignedTo
         const taken = await put(connection, issueId, { assignedTo: `user:${connection.userId}` }, `take ${name}`)
         if (!taken.ok) return taken
-        // Taken, it leaves the Inbox for Mine; the next poll lists it there.
-        await inbox.forget(issueId, ['inbox'])
+        // Taken, it leaves the Inbox for Mine at once; the next poll confirms it.
+        await inbox.move(issueId, 'inbox', 'mine', detail)
         return {
           ok: true,
           feedback: feedback(`Assigned ${name} to you`, async () => {
             const assignedTo = prior?.id ? `${prior.type ?? 'user'}:${prior.id}` : ''
             const undone = await put(connection, issueId, { assignedTo }, 'undo')
-            if (undone.ok) void inbox.poll()
+            if (!undone.ok) return undone
+            // Unassigned again, it is back in the Inbox; assigned to someone else, in neither.
+            if (prior?.id) await inbox.forget(issueId, ['mine'])
+            else await inbox.move(issueId, 'mine', 'inbox', detail)
+            void inbox.poll()
             return undone
           })
         }

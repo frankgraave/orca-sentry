@@ -14,7 +14,7 @@ const ALL_QUERY = 'is:unresolved'
 const SKIPPED_RETRY_MS = 30 * 60_000
 
 /** A Sentry issue as the issue list returns it (test/fixtures/sentry/issues.json). */
-type SentryIssue = {
+export type SentryIssue = {
   id: string
   shortId: string
   title: string
@@ -286,6 +286,17 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
       if (!cache) return
       const keep = (issue: SentryIssue) => String(issue.id) !== issueId
       for (const list of lists) cache[list].issues = cache[list].issues.filter(keep)
+      await onChanged()
+    },
+
+    /** A Sentry issue moved between lists by an own write, e.g. Take; `issue` lists it when the
+     *  cache doesn't have it. The next poll confirms it (§6.3). */
+    async move(issueId: string, from: 'inbox' | 'mine', to: 'inbox' | 'mine', issue: SentryIssue): Promise<void> {
+      if (!cache) return
+      const keep = (listed: SentryIssue) => String(listed.id) !== issueId
+      const moved = cache[from].issues.find((listed) => !keep(listed)) ?? issue
+      cache[from].issues = cache[from].issues.filter(keep)
+      cache[to].issues = [...cache[to].issues.filter(keep), moved]
       await onChanged()
     },
 
