@@ -2,3 +2,4 @@
 node_modules/
 .orca/types/
 .orca/shots/
+proxy/dist/

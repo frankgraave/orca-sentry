@@ -1,6 +1,6 @@
 name: CI
 
-# Spec §12.6: on every PR, with no secrets. The proxy package's tests join when proxy/ exists.
+# Spec §12.6: on every PR, with no secrets.
 on:
   pull_request:
 
@@ -46,6 +46,18 @@ jobs:
 
       - name: Validate
         run: orca plugin validate .
+
+      # The proxy's dependencies come first: the plugin's end-to-end test starts the real proxy.
+      - name: Install the proxy's dependencies
+        working-directory: proxy
+        run: npm ci
+
+      - name: Proxy tests
+        working-directory: proxy
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
 
       - name: Test
         run: orca plugin test .

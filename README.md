@@ -10,9 +10,11 @@ Status: in development. The build follows [`docs/spec/v1.md`](docs/spec/v1.md); 
 - `src/worker.ts`: the worker, `activate(orca)` (spec §3.2).
 - `src/panel.tsx`: the right-sidebar components panel (spec §7).
 - `src/protocol.ts`: the panel ⇄ worker contract (spec §7.7).
+- `src/agent-*.ts`: the agent tools behind the worker's socket (spec §10).
+- `proxy/`: the MCP proxy, npm package `@frankgraave/sentry-for-orca-mcp` (spec §10.1). It holds no tokens and forwards each tool call to the worker over a 0600 Unix socket.
 - `src/*.test.ts(x)`: `mountWorker` and `mount` tests; `src/panel.check.ts`: `defineCheck` scenarios (spec §12).
 
-Orca transpiles the TypeScript when it loads, so there is no build step.
+Orca transpiles the plugin's TypeScript when it loads, so the plugin has no build step. The proxy is built with `npm run build` in `proxy/` before it is published.
 
 ## Develop
 
@@ -23,9 +25,12 @@ orca plugin validate .
 orca plugin test .
 orca plugin check .
 orca plugin dev watch .    # loads this folder into Orca and streams its logs; Ctrl-C unloads it
+
+cd proxy && npm ci         # the proxy's dependencies; orca plugin test's end-to-end test needs them
+npm run typecheck && npm test
 ```
 
-CI runs validate, test and check on every pull request (`.github/workflows/ci.yml`).
+CI runs validate, the proxy's tests, test and check on every pull request (`.github/workflows/ci.yml`). The proxy's tests are vitest `*.spec.ts` files, so `orca plugin test` leaves them out.
 
 ## Fake Sentry and fixtures
 

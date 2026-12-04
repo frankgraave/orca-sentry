@@ -33,6 +33,9 @@
         "command": "sentry.openFromStatusBar"
       }
     ],
+    "mcpServers": [
+      { "name": "sentry-for-orca", "command": "npx", "args": ["-y", "@frankgraave/sentry-for-orca-mcp@0.1.0"] }
+    ],
     "commands": [
       { "id": "sentry.openFromStatusBar", "title": "Sentry: Show panel" }
     ],

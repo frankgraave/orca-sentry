@@ -20,12 +20,12 @@ const ISSUE_CACHE_MS = 30_000
 const SOURCE_CONTEXT = 5
 /** Larger files aren't read for the source view. */
 const SOURCE_MAX_BYTES = 2 * 1024 * 1024
-const NO_ACCESS = 'Sentry refused this: no access to this project'
+export const NO_ACCESS = 'Sentry refused this: no access to this project'
 
 type Person = { id?: string; name?: string | null; type?: string; email?: string | null }
 type SentryActivity = { id: string; type: string; data?: Record<string, unknown> | null; user?: Person | null; dateCreated: string }
 /** The Sentry issue detail, as far as the Issue screen reads it (test/fixtures/sentry/issue.json). */
-type IssueDetail = {
+export type IssueDetail = {
   id: string
   shortId: string
   title: string
@@ -47,8 +47,8 @@ type IssueDetail = {
   project: { id: string; slug: string }
   activity?: SentryActivity[]
 }
-type SentryFrame = { filename?: string | null; absPath?: string | null; lineNo?: number | null; function?: string | null; inApp?: boolean }
-type SentryEvent = {
+export type SentryFrame = { filename?: string | null; absPath?: string | null; lineNo?: number | null; function?: string | null; inApp?: boolean }
+export type SentryEvent = {
   dateCreated: string
   tags?: { key: string; value: string }[]
   entries?: (
@@ -59,16 +59,18 @@ type SentryEvent = {
 }
 type Cached = { at: number; detail: IssueDetail; event: SentryEvent | null }
 type Result = { ok: true } | Refusal
+/** Sentry's answer when a fetch failed. */
+export type Failed = Exclude<SentryResponse<unknown>, { kind: 'ok' }>
 
 /** A frame's file as a path in the worktree (#68 interim): the filename without a URL scheme, `./`
  *  or a leading `/`. */
-const repoPath = (frame: SentryFrame) =>
+export const repoPath = (frame: SentryFrame) =>
   (frame.filename ?? frame.absPath ?? '').replace(/^webpack:\/\/\/?/, '').replace(/^\.?\/+/, '')
 
 const versionOf = (release: IssueDetail['firstRelease']) => release?.shortVersion ?? release?.version ?? null
 const utcMinute = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`
 
-function exceptionOf(event: SentryEvent | null) {
+export function exceptionOf(event: SentryEvent | null) {
   const entry = event?.entries?.find((e) => e.type === 'exception') as
     | Extract<NonNullable<SentryEvent['entries']>[number], { type: 'exception' }>
     | undefined
@@ -252,18 +254,46 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
   const issuePath = (connection: Connection, issueId: string) =>
     `organizations/${connection.orgSlug}/issues/${encodeURIComponent(issueId)}/`
 
-  /** The detail and recommended event (the latest where the server has none), reused for 30 s. */
-  async function fetchIssue(connection: Connection, issueId: string): Promise<Cached | Refusal> {
-    const cached = cache.get(issueId)
+  /** The detail and recommended event (the latest where the server has none), reused for 30 s
+   *  per Connection and id (§6.3); Sentry's answer when the detail fails. */
+  async function fetchCached(connection: Connection, issueId: string): Promise<Cached | Failed> {
+    const key = `${connection.id}:${issueId}`
+    const cached = cache.get(key)
     if (cached && Date.now() - cached.at < ISSUE_CACHE_MS) return cached
     const path = issuePath(connection, issueId)
     const detail = await client.fetch<IssueDetail>(connection, path)
-    if (detail.kind !== 'ok') return refusalOf(detail, connection, 'load the Sentry issue')
+    if (detail.kind !== 'ok') return detail
     let event = await client.fetch<SentryEvent>(connection, `${path}events/recommended/`)
     if (event.kind === 'status' && event.status === 404) event = await client.fetch<SentryEvent>(connection, `${path}events/latest/`)
     const fetched = { at: Date.now(), detail: detail.body, event: event.kind === 'ok' ? event.body : null }
-    cache.set(issueId, fetched)
+    cache.set(key, fetched)
     return fetched
+  }
+
+  /** `fetchCached`, with a failure as the Callout says it. */
+  async function fetchIssue(connection: Connection, issueId: string): Promise<Cached | Refusal> {
+    const fetched = await fetchCached(connection, issueId)
+    return 'detail' in fetched ? fetched : refusalOf(fetched, connection, 'load the Sentry issue')
+  }
+  const forget = (connection: Connection, issueId: string) => cache.delete(`${connection.id}:${issueId}`)
+
+  /** Links a fetched Sentry issue to a worktree of `repo` if the repo's own Repo mapping has its
+   *  project (§8.1); `already` when it was linked there. A first link stores the Worktree metadata. */
+  async function linkDetail(
+    worktree: NonNullable<ShownWorktree>,
+    repo: { projectId: string; name: string },
+    mapping: { connectionId: string; projectIds: string[] },
+    connection: Connection,
+    detail: IssueDetail
+  ): Promise<{ ok: true; already: boolean } | Refusal> {
+    const projectId = String(detail.project.id)
+    if (connection.id !== mapping.connectionId || !mapping.projectIds.includes(projectId)) {
+      return refuse(`This Sentry issue isn't in ${repo.name}'s Sentry projects`)
+    }
+    const link = { connectionId: connection.id, issueId: String(detail.id), shortId: detail.shortId, projectId, linkedAt: Date.now(), acknowledgedAt: null }
+    const already = (await links.read(worktree.id))?.links.some((l) => sameIssue(l, link)) ?? false
+    if (!already) await links.add(worktree.id, link, () => metadataOf(worktree, repo.projectId))
+    return { ok: true, already }
   }
 
   /** Where the file button and source view read (§7.4): the target's worktree. */
@@ -299,7 +329,7 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
   async function put(connection: Connection, issueId: string, body: Record<string, unknown>, doing: string): Promise<Result> {
     const result = await client.write(connection, issuePath(connection, issueId), { method: 'PUT', body })
     if (result.kind !== 'ok') return refusalOf(result, connection, doing)
-    cache.delete(issueId)
+    forget(connection, issueId)
     return { ok: true }
   }
 
@@ -376,6 +406,12 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
   }
 
   return {
+    /** For the agent tools (§10.3): the cached fetch, a link to any worktree, and dropping a
+     *  cached Sentry issue after a write. */
+    fetchCached,
+    linkDetail,
+    forget,
+
     async get(issueId: string): Promise<{ ok: true; issue: IssueView } | Refusal> {
       const target = await targetFor(issueId)
       if (!('connection' in target)) return target
@@ -431,12 +467,8 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       if (!target.shownRepo || !worktree) return refuse(`Open a worktree in ${repo.name} to link this Sentry issue`)
       const fetched = await fetchIssue(connection, issueId)
       if (!('detail' in fetched)) return fetched
-      const { detail } = fetched
-      const projectId = String(detail.project.id)
-      if (!mapping.projectIds.includes(projectId)) return refuse(`This Sentry issue isn't in ${repo.name}'s Sentry projects`)
-      const link = { connectionId: connection.id, issueId: String(detail.id), shortId: detail.shortId, projectId, linkedAt: Date.now(), acknowledgedAt: null }
-      await links.add(worktree.id, link, () => metadataOf(worktree, repo.projectId))
-      return { ok: true }
+      const linked = await linkDetail(worktree, repo, mapping, connection, fetched.detail)
+      return linked.ok ? { ok: true } : linked
     },
 
     /** Fix in worktree (§7.5): `workspace.create` in the target repo with `open`, the agent and its
@@ -551,14 +583,14 @@ export function createIssues({ orca, client, skips, inbox, loadConnections, mapp
       const path = `${issuePath(connection, issueId)}comments/`
       const posted = await client.write<{ id: string }>(connection, path, { method: 'POST', body: { text } })
       if (posted.kind !== 'ok') return refusalOf(posted, connection, 'post the comment')
-      cache.delete(issueId)
+      forget(connection, issueId)
       const activityId = String(posted.body.id)
       return {
         ok: true,
         feedback: feedback('Comment posted', async () => {
           const deleted = await client.write(connection, `${path}${encodeURIComponent(activityId)}/`, { method: 'DELETE' })
           if (deleted.kind !== 'ok') return refusalOf(deleted, connection, 'undo')
-          cache.delete(issueId)
+          forget(connection, issueId)
           return { ok: true }
         })
       }

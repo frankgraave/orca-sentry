@@ -3,6 +3,8 @@
 // because the manifest declares a status bar item. Orca transpiles this file when it loads.
 import type { FixAgent, PanelScreen, Refused } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { startAgentSocket } from './agent-socket'
+import { createAgentTools } from './agent-tools'
 import { createConnections } from './connections'
 import { createFixSettings } from './fix-settings'
 import { createFocus } from './focus'
@@ -28,7 +30,7 @@ const POLL_MS = 60_000
 /** The Linked poll interval (§6.2). */
 const LINKED_POLL_MS = 2 * 60_000
 
-let stop: (() => void) | undefined
+let stop: (() => Promise<void>) | undefined
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const connections = createConnections(orca)
@@ -140,10 +142,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     void connections.load().then((all) => client.checkTokens(all))
   }, POLL_MS)
   const linkedPoller = setInterval(() => void linked.poll(), LINKED_POLL_MS)
-  stop = () => {
+  let stopSocket: () => Promise<void> = async () => undefined
+  stop = async () => {
     clearInterval(poller)
     clearInterval(linkedPoller)
     void clearPending()
+    await stopSocket()
   }
 
   const inboxView = async () => ({
@@ -175,6 +179,19 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     await drawStatusBar()
     return result
   })
+  // The agent tools, for the MCP proxy (§10).
+  const tools = createAgentTools({
+    orca,
+    client,
+    loadConnections: connections.load,
+    loadRepos: repos.load,
+    slugOf: repos.slugOf,
+    links,
+    linked,
+    issues,
+    linksChanged
+  })
+  stopSocket = await startAgentSocket(tools, (message) => orca.log(message))
   orca.panels.handle('issue.act', ({ issueId, action }) => issues.act(issueId, action))
   orca.panels.handle('issue.comment', ({ issueId, text }) => issues.comment(issueId, text))
   /** A link change shows at once: the Inbox and Linked tab change, and the new link is polled. */
@@ -393,6 +410,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   void linked.poll()
 }
 
-export function deactivate(): void {
-  stop?.()
+export async function deactivate(): Promise<void> {
+  await stop?.()
+  stop = undefined
 }
