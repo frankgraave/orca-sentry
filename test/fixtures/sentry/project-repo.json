@@ -4,5 +4,16 @@
   "headers": {
     "link": "<https://de.sentry.io/api/0/projects/orcasen/node/repo/?&cursor=100:-1:1>; rel=\"previous\"; results=\"false\"; cursor=\"100:-1:1\", <https://de.sentry.io/api/0/projects/orcasen/node/repo/?&cursor=100:1:0>; rel=\"next\"; results=\"false\"; cursor=\"100:1:0\""
   },
-  "body": []
+  "body": [
+    {
+      "id": "160900",
+      "integrationId": "570992",
+      "externalId": "1480876565",
+      "projectId": "4512539982823504",
+      "repositoryId": "2144128",
+      "repoName": "frankgraave/orca-sentry",
+      "source": "scm_onboarding",
+      "providerKey": "github"
+    }
+  ]
 }

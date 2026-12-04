@@ -3,14 +3,62 @@ export {}
 
 declare module 'orca' {
   /** A screen the panel can be asked to open on (§6.7 click targets). */
-  type PanelScreen = { screen: 'inbox' } | { screen: 'settings'; tab: 'connections' }
+  type PanelScreen = { screen: 'inbox' } | { screen: 'settings'; tab: 'connections' | 'repos' }
 
   /** A Connection as the panel sees it: no token, no ids it doesn't need (§4). */
   type ConnectionView = { id: string; name: string; org: string; status: 'OK' | 'Rejected' | 'Unreachable' }
   /** A refused Add, Replace token or Rename, with the message the form shows (§4.1, §4.3). */
   type Refused = { ok: false; message: string }
 
+  /** A Repo mapping's status (§5.3). */
+  type RepoStatus = 'Mapped (auto)' | 'Mapped (manual)' | 'Suggested' | 'Not mapped' | 'Not using Sentry'
+  /** A Sentry project, by id with its slug for display. */
+  type SentryProjectView = { id: string; slug: string }
+  /** One Orca repo in Settings → Repos (§5.3). */
+  type RepoRow = {
+    projectId: string
+    name: string
+    /** On an SSH or runtime host: no automatic mapping (§5.1). */
+    remoteHost: boolean
+    status: RepoStatus
+    /** The Repo mapping's Connection and projects, when mapped. */
+    connection?: { id: string; name: string }
+    projects?: SentryProjectView[]
+    /** The candidates of a Suggested repo. */
+    candidates?: RepoCandidate[]
+    /** The last "Detect again" that kept the current mapping, shown under the row (§5.1). */
+    detected?: { kind: 'none' } | { kind: 'several'; candidates: RepoCandidate[] }
+    /** The lines under the row (§5.3). */
+    lines: string[]
+  }
+  /** One Connection a repo could be mapped under, with the projects that matched. */
+  type RepoCandidate = { connection: { id: string; name: string }; projects: SentryProjectView[] }
+
   interface PluginRequests {
+    /** Runs automatic mapping for every unmapped repo (§5.1); the panel asks when it opens. */
+    'repos.scan': { output: { ok: true } }
+    /** Every Orca repo with its status (§5.3). */
+    'repos.list': { output: { repos: RepoRow[] } }
+    /** Confirms one candidate of a Suggested repo (§5.1). */
+    'repos.confirm': { input: { projectId: string; connectionId: string }; output: { ok: true } | Refused }
+    /** Picks a candidate from the last "Detect again" (§5.1). */
+    'repos.pick': { input: { projectId: string; connectionId: string }; output: { ok: true } | Refused }
+    /** Maps a repo by hand or edits its mapping: Mapped (manual) (§5.2, §5.3). */
+    'repos.map': {
+      input: { projectId: string; connectionId: string; projectIds: string[] }
+      output: { ok: true } | Refused
+    }
+    /** The projects a Connection's token can see (§5.2). */
+    'repos.projects': {
+      input: { connectionId: string }
+      output: { ok: true; projects: SentryProjectView[] } | Refused
+    }
+    /** Detect again for one repo (§5.1). */
+    'repos.detectAgain': { input: { projectId: string }; output: { ok: true } | Refused }
+    /** Marks the repo Not using Sentry, deleting its Repo mapping (§5.3). */
+    'repos.markNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
+    /** Back to Not mapped; detection runs for it (§5.3). */
+    'repos.unmarkNotUsingSentry': { input: { projectId: string }; output: { ok: true } | Refused }
     /** Every Connection, in the order they were added. */
     'connections.list': { output: { connections: ConnectionView[] } }
     /** The orgs a pasted token reaches, for the Add form's org picker (§4.1 step 2). */
@@ -44,5 +92,7 @@ declare module 'orca' {
     'panel.targetPending': Record<string, never>
     /** A Connection was added, changed or removed; the panel lists them again. */
     'connections.changed': Record<string, never>
+    /** A Repo mapping or Repo state changed; the panel lists the repos again. */
+    'repos.changed': Record<string, never>
   }
 }

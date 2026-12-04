@@ -1,5 +1,6 @@
-// The Settings screen (spec §7.6). Only its Connections tab exists yet (§4): the list with each
-// Connection's status, Add, Replace token, Rename and Remove. Every action is a worker request.
+// The Settings screen (spec §7.6): the Repos tab (§5.3, in repos-tab.tsx) and the Connections tab
+// (§4): each Connection's status, Add, Replace token, Rename and Remove. Every action is a worker
+// request.
 import {
   atom,
   Badge,
@@ -24,6 +25,12 @@ import {
   type ConnectionView
 } from 'orca'
 import './protocol'
+import { Repos } from './repos-tab'
+
+/** The Settings tab on show; a status bar click target can pick it (§6.7). */
+export type SettingsTab = 'repos' | 'connections'
+/** The Settings tab on show. */
+export const settingsTab = atom<SettingsTab>('repos')
 
 type Removal = { repoMappings: number; linkedIssues: number; unfinishedOnMergeRuns: number }
 
@@ -62,10 +69,13 @@ async function whileBusy<T>(work: () => Promise<T>): Promise<T> {
 
 const STATUS_TONE = { OK: 'success', Rejected: 'danger', Unreachable: 'warning' } as const
 
-/** The Settings screen; its Connections tab is the only one so far. */
+/** The Settings screen; the Fix tab comes with Fix in worktree. */
 export function Settings() {
   return (
-    <Tabs label="Settings" defaultValue="connections">
+    <Tabs label="Settings" value={read(settingsTab)} onChange={(tab) => set(settingsTab, tab as SettingsTab)}>
+      <Tab value="repos" label="Repos">
+        <Repos connections={read(connections)} />
+      </Tab>
       <Tab value="connections" label="Connections">
         <Connections />
       </Tab>

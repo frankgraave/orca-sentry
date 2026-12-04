@@ -1,0 +1,288 @@
+// Settings → Repos (spec §5.3): every Orca repo with its Repo mapping status, and its actions:
+// confirm a suggestion, map by hand, edit projects, Detect again, mark / unmark Not using Sentry.
+import {
+  atom,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  Grid,
+  plugin,
+  read,
+  Row,
+  Select,
+  set,
+  Skeleton,
+  Stack,
+  Text,
+  update,
+  type ConnectionView,
+  type RepoCandidate,
+  type RepoRow,
+  type RepoStatus,
+  type SentryProjectView
+} from 'orca'
+import './protocol'
+
+/** The repos, as the worker last listed them; undefined until it answers. */
+const repos = atom<RepoRow[] | undefined>(undefined)
+
+/** The one repo being mapped or edited by hand (§5.2), with the Connection's projects to tick. */
+type MapForm = {
+  projectId: string
+  connectionId: string
+  projects: SentryProjectView[] | undefined
+  ticked: string[]
+  error?: string
+}
+const mapForm = atom<MapForm | null>(null)
+
+const busy = atom(false)
+
+/** A refused action shown on its repo's card when no map form is open. */
+const notice = atom<{ projectId: string; message: string } | null>(null)
+
+/** Asks the worker for the repos again; the panel calls it on mount and on each change. */
+export function loadRepos(): void {
+  void plugin.request('repos.list').then(({ repos: list }) => set(repos, list))
+}
+
+const STATUS_TONE: Record<RepoStatus, 'success' | 'neutral' | 'warning'> = {
+  'Mapped (auto)': 'success',
+  'Mapped (manual)': 'success',
+  Suggested: 'warning',
+  'Not mapped': 'neutral',
+  'Not using Sentry': 'neutral'
+}
+
+/** Sends a repo action; a refusal shows on the open map form. */
+async function sendRepoAction(
+  projectId: string,
+  work: () => Promise<{ ok: boolean; message?: string }>
+): Promise<void> {
+  set(busy, true)
+  set(notice, null)
+  try {
+    const result = await work()
+    if (result.ok) return
+    const message = result.message ?? ''
+    if (read(mapForm)?.projectId === projectId) update(mapForm, (form) => (form ? { ...form, error: message } : form))
+    else set(notice, { projectId, message })
+  } finally {
+    set(busy, false)
+  }
+}
+
+const describe = (projects: SentryProjectView[]) => projects.map(({ slug }) => slug).join(', ')
+
+/** The Repos tab; `connections` are the Connections a repo can be mapped under. */
+export function Repos({ connections }: { connections: ConnectionView[] | undefined }) {
+  const list = read(repos)
+  if (list === undefined || connections === undefined) return <Skeleton lines={3} label="Loading the repos" />
+  if (list.length === 0) return <EmptyState icon="folder" title="No repos in Orca yet" />
+  return (
+    <Stack gap="md">
+      {connections.length === 0 ? (
+        <Text muted>Add a Connection to map repos to Sentry projects.</Text>
+      ) : null}
+      {list.map((repo) => (
+        <RepoCard key={repo.projectId} repo={repo} connections={connections} />
+      ))}
+    </Stack>
+  )
+}
+
+function RepoCard({ repo, connections }: { repo: RepoRow; connections: ConnectionView[] }) {
+  const form = read(mapForm)
+  const waiting = read(busy)
+  const shown = read(notice)
+  const editing = form?.projectId === repo.projectId ? form : null
+  const mapped = repo.status === 'Mapped (auto)' || repo.status === 'Mapped (manual)'
+  const canMap = connections.length > 0
+
+  const startMap = () => {
+    const connectionId = repo.connection?.id ?? connections[0]!.id
+    const ticked = repo.connection?.id === connectionId ? (repo.projects ?? []).map((p) => p.id) : []
+    openForm(repo.projectId, connectionId, ticked)
+  }
+  const id = { projectId: repo.projectId }
+
+  return (
+    <Card>
+      <Stack gap="sm">
+        <Row justify="between" align="center" gap="sm">
+          <Text weight="semibold">{repo.name}</Text>
+          <Badge tone={STATUS_TONE[repo.status]}>{repo.status}</Badge>
+        </Row>
+        {mapped && repo.connection ? (
+          <Text muted size="sm">{`${repo.connection.name} · ${describe(repo.projects ?? [])}`}</Text>
+        ) : null}
+        {repo.lines.map((line) => (
+          <Text key={line} muted size="sm">
+            {line}
+          </Text>
+        ))}
+
+        {repo.status === 'Suggested' ? (
+          <Candidates
+            title="Matches several Connections: confirm one"
+            candidates={repo.candidates ?? []}
+            onPick={(connectionId) => void sendRepoAction(repo.projectId, () => plugin.request('repos.confirm', { ...id, connectionId }))}
+          />
+        ) : null}
+        {repo.detected?.kind === 'several' ? (
+          <Candidates
+            title="Matches several Connections: pick one"
+            candidates={repo.detected.candidates}
+            onPick={(connectionId) => void sendRepoAction(repo.projectId, () => plugin.request('repos.pick', { ...id, connectionId }))}
+          />
+        ) : null}
+        {repo.detected?.kind === 'none' ? <Text muted size="sm">No match found</Text> : null}
+        {shown?.projectId === repo.projectId ? <Text tone="danger">{shown.message}</Text> : null}
+
+        {editing ? (
+          <MapProjects repo={repo} form={editing} connections={connections} />
+        ) : repo.status === 'Not using Sentry' ? (
+          <Grid columns={1} gap="sm">
+            <Button
+              variant="outline"
+              disabled={waiting}
+              onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.unmarkNotUsingSentry', id))}
+            >
+              Use Sentry
+            </Button>
+          </Grid>
+        ) : (
+          <Grid columns={repo.remoteHost ? 2 : 3} gap="sm">
+            <Button variant="outline" disabled={waiting || !canMap} onPress={startMap}>
+              {mapped ? 'Edit projects' : 'Map'}
+            </Button>
+            {repo.remoteHost ? null : (
+              <Button
+                variant="outline"
+                disabled={waiting || !canMap}
+                onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.detectAgain', id))}
+              >
+                Detect again
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              disabled={waiting}
+              onPress={() => void sendRepoAction(repo.projectId, () => plugin.request('repos.markNotUsingSentry', id))}
+            >
+              Not using Sentry
+            </Button>
+          </Grid>
+        )}
+      </Stack>
+    </Card>
+  )
+}
+
+function Candidates({
+  title,
+  candidates,
+  onPick
+}: {
+  title: string
+  candidates: RepoCandidate[]
+  onPick: (connectionId: string) => void
+}) {
+  const waiting = read(busy)
+  return (
+    <Stack gap="xs">
+      <Text size="sm">{title}</Text>
+      {candidates.map(({ connection, projects }) => (
+        <Row key={connection.id} justify="between" align="center" gap="sm">
+          <Text muted size="sm">{`${connection.name} · ${describe(projects)}`}</Text>
+          <Button variant="outline" size="sm" disabled={waiting} onPress={() => onPick(connection.id)}>
+            {`Use ${connection.name}`}
+          </Button>
+        </Row>
+      ))}
+    </Stack>
+  )
+}
+
+/** Opens the map form for a repo and loads the Connection's projects into it. */
+function openForm(projectId: string, connectionId: string, ticked: string[]): void {
+  set(mapForm, { projectId, connectionId, projects: undefined, ticked })
+  void plugin.request('repos.projects', { connectionId }).then((result) =>
+    update(mapForm, (form) =>
+      form?.projectId === projectId && form.connectionId === connectionId
+        ? result.ok
+          ? { ...form, projects: result.projects }
+          : { ...form, projects: [], error: result.message }
+        : form
+    )
+  )
+}
+
+function MapProjects({
+  repo,
+  form,
+  connections
+}: {
+  repo: RepoRow
+  form: MapForm
+  connections: ConnectionView[]
+}) {
+  const waiting = read(busy)
+  const toggle = (projectId: string, checked: boolean) =>
+    update(mapForm, (current) =>
+      current
+        ? {
+            ...current,
+            error: undefined,
+            ticked: checked ? [...current.ticked, projectId] : current.ticked.filter((id) => id !== projectId)
+          }
+        : current
+    )
+  const save = async () => {
+    await sendRepoAction(repo.projectId, () =>
+      plugin.request('repos.map', {
+        projectId: repo.projectId,
+        connectionId: form.connectionId,
+        projectIds: form.ticked
+      })
+    )
+    if (!read(mapForm)?.error) set(mapForm, null)
+  }
+  return (
+    <Stack gap="sm">
+      {connections.length > 1 ? (
+        <Select
+          label="Connection"
+          value={form.connectionId}
+          options={connections.map(({ id, name }) => ({ value: id, label: name }))}
+          onChange={(connectionId) =>
+            openForm(repo.projectId, connectionId, connectionId === repo.connection?.id ? form.ticked : [])
+          }
+        />
+      ) : null}
+      {form.projects === undefined ? (
+        <Skeleton lines={2} label="Loading the projects" />
+      ) : (
+        form.projects.map((project) => (
+          <Checkbox
+            key={project.id}
+            label={project.slug}
+            checked={form.ticked.includes(project.id)}
+            onChange={(checked) => toggle(project.id, checked)}
+          />
+        ))
+      )}
+      {form.error ? <Text tone="danger">{form.error}</Text> : null}
+      <Grid columns={2} gap="sm">
+        <Button variant="outline" disabled={waiting || form.ticked.length === 0} onPress={() => void save()}>
+          Save
+        </Button>
+        <Button variant="outline" disabled={waiting} onPress={() => set(mapForm, null)}>
+          Cancel
+        </Button>
+      </Grid>
+    </Stack>
+  )
+}

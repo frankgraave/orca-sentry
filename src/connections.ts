@@ -31,13 +31,16 @@ type SentryRoot = { auth: { scopes: string[] }; user: { id: string } }
 export type Refusal = Refused
 
 const REJECTED = 'Sentry rejected this token'
-const REMOVED = 'This Connection was removed'
+/** The refusal for a change to a Connection that was removed meanwhile. */
+export const REMOVED = 'This Connection was removed'
 const NO_KEYRING = 'Saving a token needs a system keyring, and this computer has none. Nothing was saved.'
 const cantReach = (org: string) => `This token can't reach ${org}`
 
-const tokenKey = (id: string) => `connection:${id}:token`
+/** The secrets key of a Connection's token (§2.1). */
+export const tokenKey = (id: string) => `connection:${id}:token`
 
-const refuse = (message: string): Refusal => ({ ok: false, message })
+/** A refusal with this message. */
+export const refuse = (message: string): Refusal => ({ ok: false, message })
 
 /** Why a failed call failed, for "Couldn't … : <reason>" (§4.1). */
 function reasonOf(result: Exclude<SentryResult<unknown>, { kind: 'ok' }>): string {

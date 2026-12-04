@@ -17,11 +17,11 @@ export type SentryResult<T> =
   | { kind: 'status'; status: number }
   | { kind: 'unreachable'; reason: string }
 
-/** GETs `<baseUrl>/api/0/<path>` with the token, within 10 s. */
-export async function getJson<T>(baseUrl: string, path: string, token: string): Promise<SentryResult<T>> {
+/** One authorised GET within 10 s: the response, Sentry's error status, or no answer. */
+async function send(url: string, token: string): Promise<Response | Exclude<SentryResult<never>, { kind: 'ok' }>> {
   let response: Response
   try {
-    response = await fetch(`${baseUrl}/api/0/${path}`, {
+    response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(TIMEOUT_MS)
     })
@@ -29,12 +29,48 @@ export async function getJson<T>(baseUrl: string, path: string, token: string): 
     const timedOut = error instanceof Error && error.name === 'TimeoutError'
     return { kind: 'unreachable', reason: timedOut ? 'no answer within 10 s' : messageOf(error) }
   }
-  if (!response.ok) return { kind: 'status', status: response.status }
+  return response.ok ? response : { kind: 'status', status: response.status }
+}
+
+/** The response's JSON, or undefined when it isn't JSON. */
+async function jsonOf(response: Response): Promise<unknown> {
   try {
-    return { kind: 'ok', body: (await response.json()) as T }
+    return await response.json()
   } catch {
-    return { kind: 'unreachable', reason: UNEXPECTED }
+    return undefined
   }
+}
+
+/** GETs `<baseUrl>/api/0/<path>` with the token, within 10 s. */
+export async function getJson<T>(baseUrl: string, path: string, token: string): Promise<SentryResult<T>> {
+  const response = await send(`${baseUrl}/api/0/${path}`, token)
+  if (!(response instanceof Response)) return response
+  const body = await jsonOf(response)
+  return body === undefined ? { kind: 'unreachable', reason: UNEXPECTED } : { kind: 'ok', body: body as T }
+}
+
+/** Every page of a list, following the `Link` header's next cursor while it has results. */
+export async function getAllPages<T>(baseUrl: string, path: string, token: string): Promise<SentryResult<T[]>> {
+  const items: T[] = []
+  let url: string | null = `${baseUrl}/api/0/${path}`
+  while (url) {
+    const response = await send(url, token)
+    if (!(response instanceof Response)) return response
+    const page = await jsonOf(response)
+    if (!Array.isArray(page)) return { kind: 'unreachable', reason: UNEXPECTED }
+    items.push(...(page as T[]))
+    url = nextPage(response.headers.get('link'))
+  }
+  return { kind: 'ok', body: items }
+}
+
+/** The `rel="next"` URL of a Sentry `Link` header, when it says there are more results. */
+function nextPage(link: string | null): string | null {
+  for (const part of link?.split(',') ?? []) {
+    const match = /<([^>]+)>;\s*rel="next";\s*results="true"/.exec(part)
+    if (match) return match[1]!
+  }
+  return null
 }
 
 function messageOf(error: unknown): string {
