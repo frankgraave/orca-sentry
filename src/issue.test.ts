@@ -274,17 +274,17 @@ test("the Trace source view reads around the frame's line from the shown worktre
   const root = await worktreeOnDisk()
   const { host, worker } = await startWorker({ worktree: { path: root } })
 
-  const source = await worker.request('issue.source', { file: 'src/checkout/pay.ts', line: 88 })
+  const source = await worker.request('issue.source', { issueId: NODE_3, file: 'src/checkout/pay.ts', line: 88 })
   assert.ok(source.ok)
   assert.deepEqual(source.lines.map((l) => l.number), [83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93])
   assert.equal(source.lines[5]?.text, 'line 88')
 
-  assert.deepEqual(await worker.request('issue.openFile', { file: 'src/checkout/pay.ts' }), { ok: true })
+  assert.deepEqual(await worker.request('issue.openFile', { issueId: NODE_3, file: 'src/checkout/pay.ts' }), { ok: true })
   assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'api-1', path: 'src/checkout/pay.ts' }])
   assert.deepEqual(worker.refusals, [])
 
   // Nothing outside the worktree, and a file that isn't there says so.
-  assert.deepEqual(await worker.request('issue.source', { file: '../../etc/passwd', line: 1 }), {
+  assert.deepEqual(await worker.request('issue.source', { issueId: NODE_3, file: '../../etc/passwd', line: 1 }), {
     ok: false,
     message: "../../etc/passwd isn't in this worktree"
   })
@@ -295,11 +295,11 @@ test("the Trace source view reads around the frame's line from the shown worktre
   const outside = join(await mkdtemp(join(tmpdir(), 'outside-')), 'secret.txt')
   await writeFile(outside, 'secret')
   await symlink(outside, join(root, 'src/leak.ts'))
-  assert.deepEqual(await worker.request('issue.source', { file: 'src/leak.ts', line: 1 }), {
+  assert.deepEqual(await worker.request('issue.source', { issueId: NODE_3, file: 'src/leak.ts', line: 1 }), {
     ok: false,
     message: "src/leak.ts isn't in this worktree"
   })
-  assert.deepEqual(await worker.request('issue.openFile', { file: 'src/gone.ts' }), {
+  assert.deepEqual(await worker.request('issue.openFile', { issueId: NODE_3, file: 'src/gone.ts' }), {
     ok: false,
     message: "src/gone.ts isn't in this worktree"
   })
@@ -311,7 +311,7 @@ test('a shown worktree on a remote host has no source (§7.4)', async () => {
   const result = await worker.request('issue.get', { issueId: NODE_3 })
   assert.ok(result.ok)
   assert.deepEqual(result.issue.source, { kind: 'remote host', worktree: { id: 'api-1', name: 'api-1' } })
-  assert.equal((await worker.request('issue.source', { file: 'src/checkout/pay.ts', line: 88 })).ok, false)
+  assert.equal((await worker.request('issue.source', { issueId: NODE_3, file: 'src/checkout/pay.ts', line: 88 })).ok, false)
   await worker.deactivate()
 })
 

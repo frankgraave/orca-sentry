@@ -38,7 +38,7 @@ const rank = (priority: string | null | undefined) => {
 const byPriority = (a: SentryIssue, b: SentryIssue) =>
   rank(a.priority) - rank(b.priority) || Date.parse(b.lastSeen) - Date.parse(a.lastSeen)
 
-const toRow = (issue: SentryIssue): IssueRow => ({
+export const toRow = (issue: SentryIssue): IssueRow => ({
   id: String(issue.id),
   shortId: issue.shortId,
   title: issue.title,
@@ -60,10 +60,12 @@ type Deps = {
   loadConnections: () => Promise<Connection[]>
   mappingOf: (projectId: string) => Promise<RepoRecord['mapping'] | undefined>
   shownRepo: () => { projectId: string; name: string } | null
+  /** Every Linked issue as `connectionId:issueId`; the Inbox leaves them out (§7.3). */
+  linkedKeys: () => Promise<Set<string>>
   onChanged: () => Promise<void> | void
 }
 
-export function createInbox({ client, skips, loadConnections, mappingOf, shownRepo, onChanged }: Deps) {
+export function createInbox({ client, skips, loadConnections, mappingOf, shownRepo, linkedKeys, onChanged }: Deps) {
   let cache: Cache | null = null
   /** Sentry projects that answered 403, per Connection, with when they were last tried (§6.5). */
   const skippedProjects = new Map<string, number>()
@@ -217,7 +219,7 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
     },
 
     /** What the Inbox screen shows (§7.3). */
-    async view(): Promise<Omit<InboxView, 'shownWorktree'>> {
+    async view(): Promise<Omit<InboxView, 'shownWorktree' | 'linked'>> {
       const shown = await shownMapping()
       if (!shown) {
         return { shownRepo: shownRepo(), connection: null, updatedAt: null, inbox: null, mine: null, skipped: 0, noAccess: false }
@@ -228,7 +230,9 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
         (s) => s.connectionId === connection.id && mapping.projectIds.includes(s.projectId)
       )
       const skippedIds = new Set(active.map((s) => s.issueId))
-      const inboxIssues = cached ? cached.inbox.issues.filter((i) => !skippedIds.has(String(i.id))).sort(byPriority) : []
+      const linked = await linkedKeys()
+      const listed = cached ? cached.inbox.issues.filter((i) => !linked.has(`${connection.id}:${i.id}`)) : []
+      const inboxIssues = listed.filter((i) => !skippedIds.has(String(i.id))).sort(byPriority)
       return {
         shownRepo: repo,
         connection: { id: connection.id, name: connection.name, status: connection.status },
@@ -237,7 +241,7 @@ export function createInbox({ client, skips, loadConnections, mappingOf, shownRe
         mine: cached
           ? { rows: [...cached.mine.issues].sort(byPriority).map(toRow), count: countOf(cached.mine.issues.length, cached.mine.hits) }
           : null,
-        skipped: cached ? cached.inbox.issues.filter((i) => skippedIds.has(String(i.id))).length : 0,
+        skipped: listed.filter((i) => skippedIds.has(String(i.id))).length,
         noAccess: mapping.projectIds.length > 0 && mapping.projectIds.every((id) => isProjectSkipped(connection.id, id))
       }
     },

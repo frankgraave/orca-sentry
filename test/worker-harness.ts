@@ -71,6 +71,7 @@ export async function startWorker(options: StartOptions = {}) {
   const host = mockHost({
     results: {
       'editor.open': { opened: true },
+      'workspace.open': { opened: true },
       'project.list': {
         projects: [
           { id: 'api', name: 'api', kind: 'git', hostId: 'local', path: '/repos/api' },

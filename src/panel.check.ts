@@ -29,6 +29,7 @@ const SHOWN: InboxView = {
     count: '3'
   },
   mine: { rows: [row('9', 'Error: session expired', 'ongoing', 'src/auth.ts', 2, 50)], count: '1' },
+  linked: { rows: [], count: '0', note: null },
   skipped: 1,
   noAccess: false
 }
@@ -75,7 +76,10 @@ const NODE_3: IssueView = {
     { id: '2', kind: 'resolved', text: 'Resolved in verify@0.1.1', at: new Date(Date.now() - 20 * HOUR).toISOString(), by: 'Test User' },
     { id: '1', kind: 'first seen', text: 'First seen', at: new Date(Date.now() - 26 * HOUR).toISOString(), by: null }
   ],
-  source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } }
+  source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } },
+  link: { worktree: { id: 'api-1', name: 'api-1' }, linked: false },
+  linkedHere: false,
+  openWorktree: null
 }
 const PAY_TS = [
   "import { provider } from './provider'",

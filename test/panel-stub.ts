@@ -11,6 +11,7 @@ export const NO_SHOWN_REPO: InboxView = {
   updatedAt: null,
   inbox: null,
   mine: null,
+  linked: null,
   skipped: 0,
   noAccess: false
 }

@@ -48,6 +48,9 @@ declare module 'orca' {
     events: number
     lastSeen: string
   }
+  /** The Linked tab (§7.3): the shown worktree's Linked issues, counted by links. `note` is the
+   *  line a remote-host worktree shows. A row Sentry no longer returns is `notFound`. */
+  type LinkedQueue = { rows: (IssueRow & { notFound: boolean })[]; count: string; note: string | null }
   /** One tab's rows and its count: "100+" when Sentry has more than one page (§6.6). */
   type IssueQueue = { rows: IssueRow[]; count: string }
   /** What the Inbox screen shows (§7.3). `inbox` and `mine` are null until the first poll answers. */
@@ -60,6 +63,8 @@ declare module 'orca' {
     updatedAt: number | null
     inbox: IssueQueue | null
     mine: IssueQueue | null
+    /** Null with no shown worktree: "Open a worktree in <repo>". */
+    linked: LinkedQueue | null
     /** Sentry issues in the Inbox hidden by a Skip, for "N skipped · bring back" (§7.3). */
     skipped: number
     /** Every mapped project answered 403 (§6.5). */
@@ -115,6 +120,13 @@ declare module 'orca' {
     info: InfoGroup[]
     activity: ActivityView[]
     source: SourceAccess
+    /** The worktree Link and Unlink use, and whether the Sentry issue is linked there; null hides
+     *  them: no shown worktree, or a target repo other than the shown repo (§7.4). */
+    link: { worktree: { id: string; name: string }; linked: boolean } | null
+    /** The "Linked here" pill (§7.4 item 2). */
+    linkedHere: boolean
+    /** The worktree the solid Open <worktree> button shows, once linked there (§7.4 item 6). */
+    openWorktree: { id: string; name: string } | null
   }
   /** A Resolve, Archive, Take, Skip or comment that went through, for the feedback Callout (§7.2). */
   type Feedback = { id: string; message: string }
@@ -191,11 +203,17 @@ declare module 'orca' {
     'issue.comment': { input: { issueId: string; text: string }; output: { ok: true; feedback: Feedback } | Refused }
     /** Undoes what a feedback Callout reported; a failure reads "Couldn't undo: <reason>" (§7.4). */
     'issue.undo': { input: { feedbackId: string }; output: { ok: true } | Refused }
-    /** Opens a frame's file in the shown worktree, at the top (§7.4 item 3). */
-    'issue.openFile': { input: { file: string }; output: { ok: true } | Refused }
-    /** The source around a frame's line, from the shown worktree on disk (§7.4 Trace). */
+    /** Links the Sentry issue to the shown worktree (§8.1). */
+    'issue.link': { input: { issueId: string }; output: { ok: true } | Refused }
+    /** Unlinks it from the shown worktree; the feedback's Undo writes the link back (§7.4 Info). */
+    'issue.unlink': { input: { issueId: string }; output: { ok: true; feedback: Feedback } | Refused }
+    /** Opens a frame's file in the Sentry issue's worktree, at the top (§7.4 item 3). */
+    'issue.openFile': { input: { issueId: string; file: string }; output: { ok: true } | Refused }
+    /** Shows a linked worktree in Orca (§7.4 Open <worktree>). */
+    'issue.openWorktree': { input: { worktreeId: string }; output: { ok: true } | Refused }
+    /** The source around a frame's line, from the Sentry issue's worktree on disk (§7.4 Trace). */
     'issue.source': {
-      input: { file: string; line: number | null }
+      input: { issueId: string; file: string; line: number | null }
       output: { ok: true; lines: SourceLine[] } | Refused
     }
     /** The pending target a status bar click left (§6.7), cleared by taking it. */

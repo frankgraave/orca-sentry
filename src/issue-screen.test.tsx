@@ -22,7 +22,8 @@ const INBOX: InboxView = {
   connection: { id: 'c1', name: 'OrcaSen', status: 'OK' },
   updatedAt: Date.parse('2026-12-04T09:00:00Z'),
   inbox: { rows: [row('1'), row('2'), row('3')], count: '3' },
-  mine: { rows: [], count: '0' }
+  mine: { rows: [], count: '0' },
+  linked: { rows: [], count: '0', note: null }
 }
 
 function issueView(id: string, fields: Partial<IssueView> = {}): IssueView {
@@ -57,6 +58,9 @@ function issueView(id: string, fields: Partial<IssueView> = {}): IssueView {
     ],
     activity: [{ id: '5', kind: 'first seen', text: 'First seen', at: '2026-12-03T22:12:34Z', by: null }],
     source: { kind: 'worktree', worktree: { id: 'api-1', name: 'api-1' } },
+    link: { worktree: { id: 'api-1', name: 'api-1' }, linked: false },
+    linkedHere: false,
+    openWorktree: null,
     ...fields
   }
 }
@@ -159,14 +163,14 @@ test('Trace lists frames crash first, framework frames behind "Show framework", 
   await view.toggle({ label: 'Show framework' })
   assert.ok(view.find({ type: 'ListItem', label: 'processTicksAndRejections()' }))
 
-  assert.deepEqual(requestsOf(sent, 'issue.source'), [{ file: 'src/checkout/pay.ts', line: 88 }])
+  assert.deepEqual(requestsOf(sent, 'issue.source'), [{ issueId: '1', file: 'src/checkout/pay.ts', line: 88 }])
   const code = String(view.find({ type: 'CodeView' })?.props.code)
   assert.match(code, /88 ▶ line 88/)
   assert.match(code, /87 {3}line 87/)
 
   await view.press({ type: 'ListItem', label: 'handle()' })
-  assert.deepEqual(requestsOf(sent, 'issue.openFile'), [{ file: 'src/server.ts' }])
-  assert.deepEqual(requestsOf(sent, 'issue.source').at(-1), { file: 'src/server.ts', line: 120 })
+  assert.deepEqual(requestsOf(sent, 'issue.openFile'), [{ issueId: '1', file: 'src/server.ts' }])
+  assert.deepEqual(requestsOf(sent, 'issue.source').at(-1), { issueId: '1', file: 'src/server.ts', line: 120 })
   await view.unmount()
 })
 

@@ -189,7 +189,7 @@ function loadSource(issue: IssueView): void {
   if (!frame || noSource(issue)) return set(source, null)
   const key = `${frame.file}:${frame.line}`
   set(source, { key })
-  void plugin.request('issue.source', { file: frame.file, line: frame.line }).then((result) => {
+  void plugin.request('issue.source', { issueId: issue.id, file: frame.file, line: frame.line }).then((result) => {
     if (read(source)?.key !== key) return
     if (!result.ok) return set(source, { key, error: result.message })
     const width = String(result.lines.at(-1)?.number ?? 0).length
@@ -202,8 +202,8 @@ function loadSource(issue: IssueView): void {
 
 /** Opens `file` from the shown worktree. A frame's refusal shows in the source view under it,
  *  so only the header button's refusal gets the Callout. */
-function openFile(file: string, { quiet = false } = {}): void {
-  void plugin.request('issue.openFile', { file }).then((result) => {
+function openFile(issueId: string, file: string, { quiet = false } = {}): void {
+  void plugin.request('issue.openFile', { issueId, file }).then((result) => {
     if (!result.ok && !quiet) set(notice, { kind: 'refused', message: result.message })
   })
 }
@@ -300,7 +300,7 @@ function IssueBody({ issue }: { issue: IssueView }) {
               icon="file"
               disabled={unavailable !== null}
               tooltip={unavailable ?? `Open ${issue.location.file}`}
-              onPress={() => issue.location && openFile(issue.location.file)}
+              onPress={() => issue.location && openFile(issue.id, issue.location.file)}
             >
               {`${issue.location.file}${issue.location.line ? `:${issue.location.line}` : ''}`}
             </Button>
@@ -353,7 +353,7 @@ function Trace({ issue }: { issue: IssueView }) {
   const unavailable = noSource(issue)
   const pick = (frame: FrameView) => {
     set(selectedFrame, issue.frames.indexOf(frame))
-    openFile(frame.file, { quiet: true })
+    openFile(issue.id, frame.file, { quiet: true })
     loadSource(issue)
   }
   return (

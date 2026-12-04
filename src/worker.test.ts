@@ -20,6 +20,7 @@ test('with no shown repo, the status bar shows the base text and the Inbox has n
     updatedAt: null,
     inbox: null,
     mine: null,
+    linked: null,
     skipped: 0,
     noAccess: false
   })

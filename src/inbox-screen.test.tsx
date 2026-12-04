@@ -30,6 +30,7 @@ function shown(fields: Partial<InboxView> = {}): InboxView {
       count: '3'
     },
     mine: { rows: [], count: '0' },
+    linked: { rows: [], count: '0', note: null },
     ...fields
   }
 }
