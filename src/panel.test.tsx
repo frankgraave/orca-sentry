@@ -8,6 +8,8 @@ test('takes the status bar target when it opens and when the worker says one is 
     requests: {
       'inbox.get': () => ({ shownRepo: null }),
       'connections.list': () => ({ connections: [] }),
+      'repos.list': () => ({ repos: [] }),
+      'repos.scan': () => ({ ok: true }),
       'panel.takeTarget': () => {
         taken += 1
         return { target: { screen: 'inbox' } }
@@ -30,6 +32,8 @@ test('a hidden panel leaves the status bar target until the person can see it', 
     requests: {
       'inbox.get': () => ({ shownRepo: null }),
       'connections.list': () => ({ connections: [] }),
+      'repos.list': () => ({ repos: [] }),
+      'repos.scan': () => ({ ok: true }),
       'panel.takeTarget': () => {
         taken += 1
         return { target: { screen: 'inbox' } }
@@ -55,6 +59,8 @@ test('with no shown repo, the Inbox asks to open a worktree in a repo that uses 
     requests: {
       'inbox.get': () => ({ shownRepo: null }),
       'connections.list': () => ({ connections: [] }),
+      'repos.list': () => ({ repos: [] }),
+      'repos.scan': () => ({ ok: true }),
       'panel.takeTarget': () => ({ target: null })
     }
   })
@@ -65,6 +71,8 @@ test('with no shown repo, the Inbox asks to open a worktree in a repo that uses 
   assert.deepEqual(host.callsOf('plugin.request'), [
     { name: 'inbox.get' },
     { name: 'connections.list' },
+    { name: 'repos.list' },
+    { name: 'repos.scan' },
     { name: 'panel.takeTarget' }
   ])
   assert.deepEqual(view.errors, [])

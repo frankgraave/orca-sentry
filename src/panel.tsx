@@ -16,7 +16,8 @@ import {
   type ReadonlyAtom
 } from 'orca'
 import './protocol'
-import { loadConnections, Settings } from './settings'
+import { loadRepos } from './repos-tab'
+import { loadConnections, Settings, settingsTab } from './settings'
 
 /** The shown repo (§6.1); undefined until the worker answers, null when there is none. */
 const shownRepo = atom<null | undefined>(undefined)
@@ -35,7 +36,9 @@ function takeTargetIfVisible(): void {
   if (!targetWanted || !read(visible)) return
   targetWanted = false
   void plugin.request('panel.takeTarget').then(({ target }) => {
-    if (target) set(screen, target.screen)
+    if (!target) return
+    set(screen, target.screen)
+    if (target.screen === 'settings') set(settingsTab, target.tab)
   })
 }
 
@@ -44,7 +47,11 @@ export function setup(ctx: PanelContext): void {
   targetWanted = true
   void plugin.request('inbox.get').then((inbox) => set(shownRepo, inbox.shownRepo))
   loadConnections()
+  loadRepos()
+  // Opening the panel runs automatic mapping for unmapped repos (§5.1 "When it runs").
+  void plugin.request('repos.scan')
   ctx.subscriptions.push(
+    plugin.on('repos.changed', loadRepos),
     plugin.on('panel.targetPending', () => {
       targetWanted = true
       takeTargetIfVisible()

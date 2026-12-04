@@ -3,7 +3,7 @@ export {}
 
 declare module 'orca' {
   /** A screen the panel can be asked to open on (§6.7 click targets). */
-  type PanelScreen = { screen: 'inbox' } | { screen: 'settings'; tab: 'connections' }
+  type PanelScreen = { screen: 'inbox' } | { screen: 'settings'; tab: 'connections' | 'repos' }
 
   /** A Connection as the panel sees it: no token, no ids it doesn't need (§4). */
   type ConnectionView = { id: string; name: string; org: string; status: 'OK' | 'Rejected' | 'Unreachable' }

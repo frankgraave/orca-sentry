@@ -16,6 +16,8 @@ function stubWorker(options: { status?: Status; target?: unknown; requests?: Rec
     }
   const answers: Record<string, unknown> = {
     'inbox.get': { shownRepo: null },
+    'repos.list': { repos: [] },
+    'repos.scan': { ok: true },
     'panel.takeTarget': { target: options.target ?? { screen: 'settings', tab: 'connections' } },
     'connections.list': {
       connections: options.status
