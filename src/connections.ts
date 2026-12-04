@@ -1,13 +1,15 @@
 // Connections (spec §4): adding, listing, replacing a token, renaming and removing. The worker
 // holds them in `storage` and their tokens in `secrets` (§2.1, §3.3).
+import type { ConnectionView, Refused } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { getJson, sentryIoUrl, type SentryResult } from './sentry-api'
+import { getJson, sentryIoUrl, UNEXPECTED, type SentryResult } from './sentry-api'
 
 const STORAGE_KEY = 'connections'
 /** The scopes a token needs (§4.1 step 3), in the order the refusal names them. */
 const REQUIRED_SCOPES = ['org:read', 'project:read', 'event:read', 'event:write']
 
-export type ConnectionStatus = 'OK' | 'Rejected' | 'Unreachable'
+/** A Connection's status (§4.2). */
+export type ConnectionStatus = ConnectionView['status']
 
 /** A Connection as stored (§2.1). */
 export type Connection = {
@@ -25,7 +27,8 @@ export type Connection = {
 type SentryOrg = { id: string; slug: string; name: string; links: { regionUrl: string } }
 type SentryRoot = { auth: { scopes: string[] }; user: { id: string } }
 
-export type Refusal = { ok: false; message: string }
+/** A refused change, with the message its form shows (§4.1, §4.3). */
+export type Refusal = Refused
 
 const REJECTED = 'Sentry rejected this token'
 const REMOVED = 'This Connection was removed'
@@ -41,6 +44,7 @@ function reasonOf(result: Exclude<SentryResult<unknown>, { kind: 'ok' }>): strin
   return result.kind === 'status' ? `Sentry answered ${result.status}` : result.reason
 }
 
+/** The Connections store and its checks against Sentry, over the worker's storage and secrets. */
 export function createConnections(orca: OrcaWorkerApi) {
   const load = async (): Promise<Connection[]> =>
     ((await orca.storage.get(STORAGE_KEY)) as Connection[] | null) ?? []
@@ -51,6 +55,7 @@ export function createConnections(orca: OrcaWorkerApi) {
     const result = await getJson<SentryOrg[]>(sentryIoUrl(), 'organizations/', token)
     if (result.kind === 'status' && result.status === 401) return refuse(REJECTED)
     if (result.kind !== 'ok') return refuse(`Couldn't list the token's organizations: ${reasonOf(result)}`)
+    if (!Array.isArray(result.body)) return refuse(`Couldn't list the token's organizations: ${UNEXPECTED}`)
     if (result.body.length === 0) return refuse("This token can't reach any organization")
     return { ok: true, orgs: result.body }
   }
@@ -60,13 +65,18 @@ export function createConnections(orca: OrcaWorkerApi) {
     const result = await getJson<SentryRoot>(sentryIoUrl(), '', token)
     if (result.kind === 'status' && result.status === 401) return refuse(REJECTED)
     if (result.kind !== 'ok') return refuse(`Couldn't check the token with Sentry: ${reasonOf(result)}`)
-    const missing = REQUIRED_SCOPES.filter((scope) => !result.body.auth.scopes.includes(scope))
+    const scopes = result.body?.auth?.scopes
+    const userId = result.body?.user?.id
+    if (!Array.isArray(scopes) || typeof userId !== 'string') {
+      return refuse(`Couldn't check the token with Sentry: ${UNEXPECTED}`)
+    }
+    const missing = REQUIRED_SCOPES.filter((scope) => !scopes.includes(scope))
     if (missing.length > 0) {
       return refuse(
         `This token is missing ${missing.join(', ')}. It needs org:read, project:read, event:read and event:write.`
       )
     }
-    return { ok: true, userId: result.body.user.id }
+    return { ok: true, userId }
   }
 
   /** The org itself, on its region URL (§4.1 step 4, §4.3 check 1). */
@@ -78,6 +88,7 @@ export function createConnections(orca: OrcaWorkerApi) {
     if (result.kind === 'status' && (result.status === 401 || result.status === 403)) return refuse(REJECTED)
     if (result.kind === 'status' && result.status === 404) return refuse(cantReach(org.name))
     if (result.kind !== 'ok') return refuse(`Couldn't reach ${org.name}: ${reasonOf(result)}`)
+    if (typeof result.body?.id !== 'string') return refuse(`Couldn't reach ${org.name}: ${UNEXPECTED}`)
     return { ok: true, org: result.body }
   }
 
@@ -95,6 +106,11 @@ export function createConnections(orca: OrcaWorkerApi) {
 
   return {
     load,
+
+    /** Every Connection as the panel sees it: no token, the org by its slug. */
+    async views(): Promise<ConnectionView[]> {
+      return (await load()).map(({ id, name, orgSlug, status }) => ({ id, name, org: orgSlug, status }))
+    },
 
     /** The orgs a token reaches, for the Add form's org picker (§4.1 step 2). */
     async orgs(token: string): Promise<{ ok: true; orgs: { slug: string; name: string }[] } | Refusal> {
@@ -144,12 +160,18 @@ export function createConnections(orca: OrcaWorkerApi) {
 
       const failed = await storeToken(id, token)
       if (failed) return failed
+      // The Connection may have been removed while Sentry answered; then its token goes too (§4.4).
+      if (!(await load()).some((c) => c.id === id)) {
+        await orca.secrets.delete(tokenKey(id))
+        return refuse(REMOVED)
+      }
       await save(
         (await load()).map((c) => (c.id === id ? { ...c, userId: scopes.userId, status: 'OK' as const } : c))
       )
       return { ok: true }
     },
 
+    /** Renames the Connection; the name can't be empty. */
     async rename(id: string, name: string): Promise<{ ok: true } | Refusal> {
       const trimmed = name.trim()
       if (!trimmed) return refuse('A Connection needs a name')

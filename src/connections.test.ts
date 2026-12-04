@@ -311,3 +311,59 @@ test('tokens never appear in storage, logs or results (§3.3)', async () => {
   assert.ok(!seen.includes(NEW_TOKEN), seen)
   await worker.deactivate()
 })
+
+test('more refusals: the org fails, Sentry is down, the answer is unexpected (§4.1)', async () => {
+  const { worker } = await withConnection()
+  sentry.fail('GET /api/0/organizations/{org}/', { status: 502 })
+  assert.deepEqual(await worker.request('connections.add', { token: TOKEN, org: 'orcasen', name: '' }), {
+    ok: false,
+    message: "Couldn't reach OrcaSen: Sentry answered 502"
+  })
+  sentry.set('GET /api/0/', '<html>proxy login</html>')
+  const notJson = await worker.request('connections.add', { token: TOKEN, org: 'orcasen', name: '' })
+  assert.deepEqual(notJson, { ok: false, message: "Couldn't check the token with Sentry: Sentry's answer was unexpected" })
+
+  await sentry.close()
+  const down = await worker.request('connections.orgs', { token: TOKEN })
+  assert.equal(down.ok, false)
+  assert.match((down as { message: string }).message, /^Couldn't list the token's organizations: \S/)
+  sentry = await startFakeSentry()
+  await worker.deactivate()
+})
+
+test('Replace token refuses a 403 on the org as rejected (§4.3 check 1)', async () => {
+  const { host, worker, id } = await withConnection()
+  sentry.fail('GET /api/0/organizations/{org}/', { status: 403 })
+  assert.deepEqual(await worker.request('connections.replaceToken', { id, token: NEW_TOKEN }), {
+    ok: false,
+    message: 'Sentry rejected this token'
+  })
+  assert.deepEqual(host.data().secrets, { [`connection:${id}:token`]: TOKEN })
+  await worker.deactivate()
+})
+
+test('changing a removed Connection refuses, and leaves no token behind', async () => {
+  const { host, worker, id } = await withConnection()
+  await worker.request('connections.remove', { id })
+
+  assert.deepEqual(await worker.request('connections.rename', { id, name: 'X' }), {
+    ok: false,
+    message: 'This Connection was removed'
+  })
+  assert.deepEqual(await worker.request('connections.replaceToken', { id, token: NEW_TOKEN }), {
+    ok: false,
+    message: 'This Connection was removed'
+  })
+  assert.deepEqual(host.data().secrets, {})
+  await worker.deactivate()
+})
+
+test('a Connection removed while its token is being replaced keeps no token', async () => {
+  const { host, worker, id } = await withConnection()
+  // The removal lands while Replace token waits on Sentry.
+  const replacing = worker.request('connections.replaceToken', { id, token: NEW_TOKEN })
+  await worker.request('connections.remove', { id })
+  assert.deepEqual(await replacing, { ok: false, message: 'This Connection was removed' })
+  assert.deepEqual(host.data().secrets, {})
+  await worker.deactivate()
+})

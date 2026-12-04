@@ -58,11 +58,11 @@ export default function Panel() {
   if (read(visible)) queueMicrotask(takeTargetIfVisible)
   return read(screen) === 'settings' ? (
     <Stack gap="md">
-      <Row gap="sm" align="center">
+      {/* §7.2: Back or the title on the left; Settings shows Back. */}
+      <Row align="center">
         <Button variant="ghost" icon="collapse" onPress={() => set(screen, 'inbox')}>
           Back
         </Button>
-        <Heading>Settings</Heading>
       </Row>
       <Settings />
     </Stack>

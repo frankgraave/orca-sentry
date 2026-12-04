@@ -27,6 +27,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   /** Draws the status bar item from the active signals, most urgent first (§6.7). */
   const drawStatusBar = () => {
+    // The base text, the shown repo's Inbox count, is `–` while there is no shown repo (§6.7).
     const base = '–'
     const tooltip = [tokenRejected && TOKEN_REJECTED, BASE_TOOLTIP, pending?.hinted && PANEL_HINT]
     return orca.host.call('statusBar.update', {
@@ -59,19 +60,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return { target }
   })
 
-  orca.panels.handle('connections.list', async () => ({
-    connections: (await connections.load()).map(({ id, name, orgSlug, status }) => ({
-      id,
-      name,
-      org: orgSlug,
-      status
-    }))
-  }))
+  orca.panels.handle('connections.list', async () => ({ connections: await connections.views() }))
   orca.panels.handle('connections.orgs', ({ token }) => connections.orgs(token))
   orca.panels.handle('connections.removal', ({ id }) => connections.removal(id))
 
   /** Runs a Connection change; when it went through, redraws the status bar and tells the panel. */
-  const changing =
+  const afterConnectionChange =
     <I, O extends { ok: boolean }>(change: (input: I) => Promise<O>) =>
     async (input: I): Promise<O> => {
       const result = await change(input)
@@ -84,21 +78,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
   orca.panels.handle(
     'connections.add',
-    changing(({ token, org, name }: { token: string; org: string; name: string }) =>
+    afterConnectionChange(({ token, org, name }: { token: string; org: string; name: string }) =>
       connections.add(token, org, name)
     )
   )
   orca.panels.handle(
     'connections.replaceToken',
-    changing(({ id, token }: { id: string; token: string }) => connections.replaceToken(id, token))
+    afterConnectionChange(({ id, token }: { id: string; token: string }) => connections.replaceToken(id, token))
   )
   orca.panels.handle(
     'connections.rename',
-    changing(({ id, name }: { id: string; name: string }) => connections.rename(id, name))
+    afterConnectionChange(({ id, name }: { id: string; name: string }) => connections.rename(id, name))
   )
   orca.panels.handle(
     'connections.remove',
-    changing(({ id }: { id: string }) => connections.remove(id))
+    afterConnectionChange(({ id }: { id: string }) => connections.remove(id))
   )
 
   orca.commands.register(STATUS_BAR_COMMAND, async () => {

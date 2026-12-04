@@ -40,7 +40,8 @@ const editing = atom<Editing | null>(null)
 type AddForm =
   | { step: 'token'; token: string; error?: string }
   | { step: 'org'; token: string; orgs: { slug: string; name: string }[]; org: string; name: string; error?: string }
-const addForm = atom<AddForm>({ step: 'token', token: '' })
+const EMPTY_ADD_FORM: AddForm = { step: 'token', token: '' }
+const addForm = atom<AddForm>(EMPTY_ADD_FORM)
 
 /** Whether a request from this screen is on its way, so its buttons wait. */
 const busy = atom(false)
@@ -61,6 +62,7 @@ async function whileBusy<T>(work: () => Promise<T>): Promise<T> {
 
 const STATUS_TONE = { OK: 'success', Rejected: 'danger', Unreachable: 'warning' } as const
 
+/** The Settings screen; its Connections tab is the only one so far. */
 export function Settings() {
   return (
     <Tabs label="Settings" defaultValue="connections">
@@ -219,7 +221,7 @@ function AddConnection() {
     const result = await whileBusy(() =>
       plugin.request('connections.add', { token: form.token, org: form.org, name: form.name })
     )
-    if (result.ok) set(addForm, { step: 'token', token: '' })
+    if (result.ok) set(addForm, EMPTY_ADD_FORM)
     else set(addForm, { ...form, error: result.message })
   }
 
@@ -271,7 +273,7 @@ function AddConnection() {
           <Button variant="solid" disabled={waiting || form.org === ''} onPress={() => void add()}>
             Add Connection
           </Button>
-          <Button variant="outline" disabled={waiting} onPress={() => set(addForm, { step: 'token', token: '' })}>
+          <Button variant="outline" disabled={waiting} onPress={() => set(addForm, EMPTY_ADD_FORM)}>
             Cancel
           </Button>
         </Grid>
