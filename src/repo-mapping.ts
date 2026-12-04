@@ -278,6 +278,11 @@ export function createRepoMapping(orca: OrcaWorkerApi, loadConnections: () => Pr
       return { ok: true }
     },
 
+    /** The repo's Repo mapping, if it has one. */
+    async mappingOf(projectId: string): Promise<RepoRecord['mapping'] | undefined> {
+      return (await load())[projectId]?.mapping
+    },
+
     /** How many Repo mappings belong to a Connection (§4.4). */
     async countFor(connectionId: string): Promise<number> {
       return Object.values(await load()).filter((r) => r.mapping?.connectionId === connectionId).length

@@ -32,12 +32,20 @@ export type Fixture = {
 const KEPT_HEADERS = ['link', 'x-hits', 'x-max-hits']
 
 export async function recordFixtures({ baseUrl, token, org, outDir }: RecordOptions): Promise<void> {
-  /** Fetches `route` (`GET /path/` with `{org}` / `{proj}` segments) with those segments filled in. */
-  const get = async (base: string, route: string, values: Record<string, string> = {}): Promise<Fixture> => {
+  /** Fetches `route` (`GET /path/` with `{org}` / `{proj}` segments) with those segments filled in,
+   *  and `query` as its query string. */
+  const get = async (
+    base: string,
+    route: string,
+    values: Record<string, string> = {},
+    query: Record<string, string> = {}
+  ): Promise<Fixture> => {
     const path = route
       .slice('GET '.length)
       .replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(values[name] ?? ''))
-    const response = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+    const search = new URLSearchParams(query).toString()
+    const url = `${base}${path}${search ? `?${search}` : ''}`
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
     if (!response.ok) throw new Error(`${route} (${path}) answered ${response.status}`)
     const headers: Record<string, string> = {}
     for (const name of KEPT_HEADERS) {
@@ -63,6 +71,13 @@ export async function recordFixtures({ baseUrl, token, org, outDir }: RecordOpti
   fixtures['project-repo'] = await get(region, 'GET /api/0/projects/{org}/{proj}/repo/', {
     ...inOrg,
     proj: project.slug
+  })
+  // The org's unresolved issues in every project: the shape of the Inbox, Mine and All lists (§6.2).
+  fixtures.issues = await get(region, 'GET /api/0/organizations/{org}/issues/', inOrg, {
+    project: '-1',
+    query: 'is:unresolved',
+    sort: 'date',
+    limit: '100'
   })
 
   await mkdir(outDir, { recursive: true })

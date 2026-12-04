@@ -1,0 +1,503 @@
+{
+  "route": "GET /api/0/organizations/{org}/issues/",
+  "status": 200,
+  "headers": {
+    "link": "<https://de.sentry.io/api/0/organizations/orcasen/issues/?project=-1&query=is%3Aunresolved&sort=date&limit=100&cursor=1796371304000:0:1>; rel=\"previous\"; results=\"false\"; cursor=\"1796371304000:0:1\", <https://de.sentry.io/api/0/organizations/orcasen/issues/?project=-1&query=is%3Aunresolved&sort=date&limit=100&cursor=1796335954000:2:0>; rel=\"next\"; results=\"false\"; cursor=\"1796335954000:2:0\"",
+    "x-hits": "3",
+    "x-max-hits": "1000"
+  },
+  "body": [
+    {
+      "id": "165705159",
+      "shareId": null,
+      "shortId": "NODE-M4-1",
+      "title": "Error: No-release project check",
+      "culprit": "run(src/m4.ts)",
+      "permalink": "https://orcasen.sentry.io/issues/165705159/",
+      "logger": null,
+      "level": "error",
+      "status": "unresolved",
+      "statusDetails": {},
+      "substatus": "new",
+      "isPublic": false,
+      "platform": "node",
+      "project": {
+        "id": "4512542308237392",
+        "name": "node",
+        "slug": "node-m4",
+        "platform": "node"
+      },
+      "type": "error",
+      "metadata": {
+        "value": "No-release project check",
+        "type": "Error",
+        "synthetic": false,
+        "filename": "src/m4.ts",
+        "function": "run",
+        "in_app_frame_mix": "in-app-only",
+        "sdk": {
+          "name": "orca-sentry-verify",
+          "name_normalized": "other"
+        },
+        "initial_priority": 75
+      },
+      "numComments": 0,
+      "assignedTo": null,
+      "isBookmarked": false,
+      "isSubscribed": false,
+      "subscriptionDetails": null,
+      "hasSeen": false,
+      "annotations": [],
+      "issueType": "error",
+      "issueCategory": "error",
+      "priority": "high",
+      "priorityLockedAt": null,
+      "seerFixabilityScore": 0.31407591700553894,
+      "seerAutofixLastTriggered": null,
+      "seerExplorerAutofixLastTriggered": null,
+      "isUnhandled": false,
+      "count": "1",
+      "userCount": 0,
+      "firstSeen": "2026-12-04T08:01:44Z",
+      "lastSeen": "2026-12-04T08:01:44Z",
+      "stats": {
+        "24h": [
+          [
+            1796295600,
+            0
+          ],
+          [
+            1796299200,
+            0
+          ],
+          [
+            1796302800,
+            0
+          ],
+          [
+            1796306400,
+            0
+          ],
+          [
+            1796310000,
+            0
+          ],
+          [
+            1796313600,
+            0
+          ],
+          [
+            1796317200,
+            0
+          ],
+          [
+            1796320800,
+            0
+          ],
+          [
+            1796324400,
+            0
+          ],
+          [
+            1796328000,
+            0
+          ],
+          [
+            1796331600,
+            0
+          ],
+          [
+            1796335200,
+            0
+          ],
+          [
+            1796338800,
+            0
+          ],
+          [
+            1796342400,
+            0
+          ],
+          [
+            1796346000,
+            0
+          ],
+          [
+            1796349600,
+            0
+          ],
+          [
+            1796353200,
+            0
+          ],
+          [
+            1796356800,
+            0
+          ],
+          [
+            1796360400,
+            0
+          ],
+          [
+            1796364000,
+            0
+          ],
+          [
+            1796367600,
+            0
+          ],
+          [
+            1796371200,
+            1
+          ],
+          [
+            1796374800,
+            0
+          ],
+          [
+            1796378400,
+            0
+          ]
+        ]
+      },
+      "lifetime": {
+        "count": "1",
+        "userCount": 0,
+        "firstSeen": "2026-12-04T08:01:44.303000Z",
+        "lastSeen": "2026-12-04T08:01:44Z",
+        "stats": null
+      },
+      "filtered": null
+    },
+    {
+      "id": "165637815",
+      "shareId": null,
+      "shortId": "NODE-3",
+      "title": "Error: Payment provider timeout",
+      "culprit": "charge(src/checkout/pay.ts)",
+      "permalink": "https://orcasen.sentry.io/issues/165637815/",
+      "logger": null,
+      "level": "error",
+      "status": "unresolved",
+      "statusDetails": {},
+      "substatus": "regressed",
+      "isPublic": false,
+      "platform": "node",
+      "project": {
+        "id": "4512539982823504",
+        "name": "node",
+        "slug": "node",
+        "platform": "node"
+      },
+      "type": "error",
+      "metadata": {
+        "value": "Payment provider timeout",
+        "type": "Error",
+        "synthetic": false,
+        "filename": "src/checkout/pay.ts",
+        "function": "charge",
+        "in_app_frame_mix": "mixed",
+        "sdk": {
+          "name": "orca-sentry-verify",
+          "name_normalized": "other"
+        },
+        "initial_priority": 75,
+        "title": null
+      },
+      "numComments": 0,
+      "assignedTo": null,
+      "isBookmarked": false,
+      "isSubscribed": true,
+      "subscriptionDetails": {
+        "reason": "changed_status"
+      },
+      "hasSeen": false,
+      "annotations": [],
+      "issueType": "error",
+      "issueCategory": "error",
+      "priority": "high",
+      "priorityLockedAt": null,
+      "seerFixabilityScore": 0.2084311842918396,
+      "seerAutofixLastTriggered": null,
+      "seerExplorerAutofixLastTriggered": null,
+      "isUnhandled": false,
+      "count": "4",
+      "userCount": 2,
+      "firstSeen": "2026-12-03T22:12:34Z",
+      "lastSeen": "2026-12-03T22:12:34Z",
+      "stats": {
+        "24h": [
+          [
+            1796295600,
+            0
+          ],
+          [
+            1796299200,
+            0
+          ],
+          [
+            1796302800,
+            0
+          ],
+          [
+            1796306400,
+            0
+          ],
+          [
+            1796310000,
+            0
+          ],
+          [
+            1796313600,
+            0
+          ],
+          [
+            1796317200,
+            0
+          ],
+          [
+            1796320800,
+            0
+          ],
+          [
+            1796324400,
+            0
+          ],
+          [
+            1796328000,
+            0
+          ],
+          [
+            1796331600,
+            0
+          ],
+          [
+            1796335200,
+            4
+          ],
+          [
+            1796338800,
+            0
+          ],
+          [
+            1796342400,
+            0
+          ],
+          [
+            1796346000,
+            0
+          ],
+          [
+            1796349600,
+            0
+          ],
+          [
+            1796353200,
+            0
+          ],
+          [
+            1796356800,
+            0
+          ],
+          [
+            1796360400,
+            0
+          ],
+          [
+            1796364000,
+            0
+          ],
+          [
+            1796367600,
+            0
+          ],
+          [
+            1796371200,
+            0
+          ],
+          [
+            1796374800,
+            0
+          ],
+          [
+            1796378400,
+            0
+          ]
+        ]
+      },
+      "lifetime": {
+        "count": "4",
+        "userCount": 2,
+        "firstSeen": "2026-12-03T22:12:34.493000Z",
+        "lastSeen": "2026-12-03T22:12:34Z",
+        "stats": null
+      },
+      "filtered": null
+    },
+    {
+      "id": "165637813",
+      "shareId": null,
+      "shortId": "NODE-1",
+      "title": "TypeError: Cannot read properties of undefined (reading 'items')",
+      "culprit": "addItem(src/cart.ts)",
+      "permalink": "https://orcasen.sentry.io/issues/165637813/",
+      "logger": null,
+      "level": "error",
+      "status": "unresolved",
+      "statusDetails": {},
+      "substatus": "new",
+      "isPublic": false,
+      "platform": "node",
+      "project": {
+        "id": "4512539982823504",
+        "name": "node",
+        "slug": "node",
+        "platform": "node"
+      },
+      "type": "error",
+      "metadata": {
+        "value": "Cannot read properties of undefined (reading 'items')",
+        "type": "TypeError",
+        "synthetic": false,
+        "filename": "src/cart.ts",
+        "function": "addItem",
+        "in_app_frame_mix": "mixed",
+        "sdk": {
+          "name": "orca-sentry-verify",
+          "name_normalized": "other"
+        },
+        "initial_priority": 75,
+        "title": null
+      },
+      "numComments": 0,
+      "assignedTo": null,
+      "isBookmarked": false,
+      "isSubscribed": true,
+      "subscriptionDetails": {
+        "reason": "changed_status"
+      },
+      "hasSeen": false,
+      "annotations": [],
+      "issueType": "error",
+      "issueCategory": "error",
+      "priority": "high",
+      "priorityLockedAt": null,
+      "seerFixabilityScore": 0.5701860785484314,
+      "seerAutofixLastTriggered": null,
+      "seerExplorerAutofixLastTriggered": null,
+      "isUnhandled": false,
+      "count": "8",
+      "userCount": 2,
+      "firstSeen": "2026-12-03T22:12:34Z",
+      "lastSeen": "2026-12-03T22:12:34Z",
+      "stats": {
+        "24h": [
+          [
+            1796295600,
+            0
+          ],
+          [
+            1796299200,
+            0
+          ],
+          [
+            1796302800,
+            0
+          ],
+          [
+            1796306400,
+            0
+          ],
+          [
+            1796310000,
+            0
+          ],
+          [
+            1796313600,
+            0
+          ],
+          [
+            1796317200,
+            0
+          ],
+          [
+            1796320800,
+            0
+          ],
+          [
+            1796324400,
+            0
+          ],
+          [
+            1796328000,
+            0
+          ],
+          [
+            1796331600,
+            0
+          ],
+          [
+            1796335200,
+            8
+          ],
+          [
+            1796338800,
+            0
+          ],
+          [
+            1796342400,
+            0
+          ],
+          [
+            1796346000,
+            0
+          ],
+          [
+            1796349600,
+            0
+          ],
+          [
+            1796353200,
+            0
+          ],
+          [
+            1796356800,
+            0
+          ],
+          [
+            1796360400,
+            0
+          ],
+          [
+            1796364000,
+            0
+          ],
+          [
+            1796367600,
+            0
+          ],
+          [
+            1796371200,
+            0
+          ],
+          [
+            1796374800,
+            0
+          ],
+          [
+            1796378400,
+            0
+          ]
+        ]
+      },
+      "lifetime": {
+        "count": "8",
+        "userCount": 2,
+        "firstSeen": "2026-12-03T22:12:34.324000Z",
+        "lastSeen": "2026-12-03T22:12:34Z",
+        "stats": null
+      },
+      "filtered": null
+    }
+  ]
+}

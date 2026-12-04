@@ -1,19 +1,14 @@
 // Thin panel tests (spec §12.2) against a worker stubbed at plugin.request.
-import { assert, mockHost, mount, test } from 'orca/testing'
+import { assert, mount, test } from 'orca/testing'
+import { stubWorker } from '../test/panel-stub'
 import * as panel from './panel'
 
 test('takes the status bar target when it opens and when the worker says one is pending', async () => {
   let taken = 0
-  const host = mockHost({
-    requests: {
-      'inbox.get': () => ({ shownRepo: null }),
-      'connections.list': () => ({ connections: [] }),
-      'repos.list': () => ({ repos: [] }),
-      'repos.scan': () => ({ ok: true }),
-      'panel.takeTarget': () => {
-        taken += 1
-        return { target: { screen: 'inbox' } }
-      }
+  const { host } = stubWorker({
+    'panel.takeTarget': () => {
+      taken += 1
+      return { target: { screen: 'inbox' } }
     }
   })
   const view = await mount(panel, { host })
@@ -28,16 +23,10 @@ test('takes the status bar target when it opens and when the worker says one is 
 
 test('a hidden panel leaves the status bar target until the person can see it', async () => {
   let taken = 0
-  const host = mockHost({
-    requests: {
-      'inbox.get': () => ({ shownRepo: null }),
-      'connections.list': () => ({ connections: [] }),
-      'repos.list': () => ({ repos: [] }),
-      'repos.scan': () => ({ ok: true }),
-      'panel.takeTarget': () => {
-        taken += 1
-        return { target: { screen: 'inbox' } }
-      }
+  const { host } = stubWorker({
+    'panel.takeTarget': () => {
+      taken += 1
+      return { target: { screen: 'inbox' } }
     }
   })
   const view = await mount(panel, { host, visible: false })
@@ -55,15 +44,7 @@ test('a hidden panel leaves the status bar target until the person can see it', 
 })
 
 test('with no shown repo, the Inbox asks to open a worktree in a repo that uses Sentry', async () => {
-  const host = mockHost({
-    requests: {
-      'inbox.get': () => ({ shownRepo: null }),
-      'connections.list': () => ({ connections: [] }),
-      'repos.list': () => ({ repos: [] }),
-      'repos.scan': () => ({ ok: true }),
-      'panel.takeTarget': () => ({ target: null })
-    }
-  })
+  const { host } = stubWorker()
   const view = await mount(panel, { host })
 
   assert.equal(view.find({ role: 'heading' })?.text, 'Sentry')

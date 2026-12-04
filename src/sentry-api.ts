@@ -17,19 +17,14 @@ export type SentryResult<T> =
   | { kind: 'status'; status: number }
   | { kind: 'unreachable'; reason: string }
 
-/** One authorised GET within 10 s: the response, Sentry's error status, or no answer. */
-async function send(url: string, token: string): Promise<Response | Exclude<SentryResult<never>, { kind: 'ok' }>> {
-  let response: Response
+/** One authorised GET within 10 s: the response, whatever its status, or no answer. */
+async function send(url: string, token: string): Promise<Response | { kind: 'unreachable'; reason: string }> {
   try {
-    response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS)
-    })
+    return await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) })
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError'
     return { kind: 'unreachable', reason: timedOut ? 'no answer within 10 s' : messageOf(error) }
   }
-  return response.ok ? response : { kind: 'status', status: response.status }
 }
 
 /** The response's JSON, or undefined when it isn't JSON. */
@@ -41,10 +36,28 @@ async function jsonOf(response: Response): Promise<unknown> {
   }
 }
 
+/** A GET's body with its response headers (for `X-Hits`, `Link`, rate limits), or why it failed. */
+export type SentryResponse<T> =
+  | { kind: 'ok'; body: T; headers: Headers }
+  | { kind: 'status'; status: number; headers: Headers }
+  | { kind: 'unreachable'; reason: string }
+
+/** GETs a full Sentry URL with the token, within 10 s, keeping the headers. */
+export async function getWithHeaders<T>(url: string, token: string): Promise<SentryResponse<T>> {
+  const response = await send(url, token)
+  if (!(response instanceof Response)) return response
+  if (!response.ok) return { kind: 'status', status: response.status, headers: response.headers }
+  const body = await jsonOf(response)
+  return body === undefined
+    ? { kind: 'unreachable', reason: UNEXPECTED }
+    : { kind: 'ok', body: body as T, headers: response.headers }
+}
+
 /** GETs `<baseUrl>/api/0/<path>` with the token, within 10 s. */
 export async function getJson<T>(baseUrl: string, path: string, token: string): Promise<SentryResult<T>> {
   const response = await send(`${baseUrl}/api/0/${path}`, token)
   if (!(response instanceof Response)) return response
+  if (!response.ok) return { kind: 'status', status: response.status }
   const body = await jsonOf(response)
   return body === undefined ? { kind: 'unreachable', reason: UNEXPECTED } : { kind: 'ok', body: body as T }
 }
@@ -56,12 +69,19 @@ export async function getAllPages<T>(baseUrl: string, path: string, token: strin
   while (url) {
     const response = await send(url, token)
     if (!(response instanceof Response)) return response
+    if (!response.ok) return { kind: 'status', status: response.status }
     const page = await jsonOf(response)
     if (!Array.isArray(page)) return { kind: 'unreachable', reason: UNEXPECTED }
     items.push(...(page as T[]))
     url = nextPage(response.headers.get('link'))
   }
   return { kind: 'ok', body: items }
+}
+
+/** The next page's cursor from a Sentry `Link` header, null on the last page (§6.6). */
+export function nextCursor(link: string | null): string | null {
+  const next = nextPage(link)
+  return next === null ? null : new URL(next).searchParams.get('cursor')
 }
 
 /** The `rel="next"` URL of a Sentry `Link` header, when it says there are more results. */

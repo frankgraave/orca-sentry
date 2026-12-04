@@ -1,0 +1,143 @@
+// Thin panel tests for the Inbox screen (spec §7.3) against a worker stubbed at plugin.request:
+// what each state shows, and which request each control sends.
+import type { InboxView, IssueRow } from 'orca'
+import { assert, mount, test } from 'orca/testing'
+import { NO_SHOWN_REPO, stubWorker } from '../test/panel-stub'
+import * as panel from './panel'
+
+const row = (id: string, fields: Partial<IssueRow> = {}): IssueRow => ({
+  id,
+  shortId: `NODE-${id}`,
+  title: `Error ${id}`,
+  substatus: 'new',
+  file: `src/${id}.ts`,
+  events: 1,
+  lastSeen: '2026-12-03T10:00:00Z',
+  ...fields
+})
+
+const UPDATED_AT = Date.parse('2026-12-04T09:00:00Z')
+
+function shown(fields: Partial<InboxView> = {}): InboxView {
+  return {
+    ...NO_SHOWN_REPO,
+    shownRepo: { projectId: 'api', name: 'api' },
+    shownWorktree: { id: 'api-1', name: 'api-1' },
+    connection: { id: 'c1', name: 'OrcaSen', status: 'OK' },
+    updatedAt: UPDATED_AT,
+    inbox: {
+      rows: [row('3', { substatus: 'regressed', events: 4 }), row('2', { substatus: 'escalating' }), row('1')],
+      count: '3'
+    },
+    mine: { rows: [], count: '0' },
+    ...fields
+  }
+}
+
+test('the Inbox lists the shown repo’s issues with the reason in colour, under tabs with counts (§7.3)', async () => {
+  const { host } = stubWorker({ 'inbox.get': shown() })
+  const view = await mount(panel, { host })
+
+  assert.ok(view.find({ text: 'Sentry · api' }))
+  assert.ok(view.find({ text: /^Updated/ }))
+  assert.ok(view.find({ role: 'tab', text: 'Inbox 3' }))
+  assert.ok(view.find({ role: 'tab', text: 'Mine 0' }))
+  assert.ok(view.find({ role: 'tab', text: 'All' }))
+
+  const regression = view.find({ type: 'ListItem', label: 'Error 3' })
+  assert.equal(regression?.props.icon, 'warning')
+  assert.match(regression!.text, /Regression · src\/3\.ts · 4 events ·/)
+  assert.equal(view.find({ type: 'Text', text: 'Regression' })?.props.tone, 'danger')
+  assert.equal(view.find({ type: 'ListItem', label: 'Error 2' })?.props.icon, 'zap')
+  assert.equal(view.find({ type: 'Text', text: 'Escalating' })?.props.tone, 'warning')
+  assert.equal(view.find({ type: 'ListItem', label: 'Error 1' })?.props.icon, 'bell')
+  assert.match(view.find({ type: 'ListItem', label: 'Error 1' })!.text, /New · src\/1\.ts · 1 event ·/)
+  assert.equal(view.find({ type: 'Text', text: 'New' })?.props.tone, 'accent')
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('the refresh icon polls now; the settings icon opens Settings (§6.2, §7.3)', async () => {
+  const { host, sent } = stubWorker({ 'inbox.get': shown(), 'inbox.refresh': shown({ inbox: { rows: [row('5')], count: '1' } }) })
+  const view = await mount(panel, { host })
+  await view.press({ role: 'button', label: 'Refresh' })
+  assert.ok(sent.some(({ name }) => name === 'inbox.refresh'))
+  assert.ok(view.find({ role: 'tab', text: 'Inbox 1' }))
+
+  await view.press({ role: 'button', label: 'Settings' })
+  assert.ok(view.find({ role: 'tab', text: 'Repos' }))
+  await view.unmount()
+})
+
+test('"N skipped · bring back" sits under the Inbox and ends the Skips (§7.3)', async () => {
+  const { host, sent } = stubWorker({ 'inbox.get': shown({ skipped: 2 }), 'inbox.bringBack': { ok: true } })
+  const view = await mount(panel, { host })
+  await view.press({ role: 'button', text: '2 skipped · bring back' })
+  assert.ok(sent.some(({ name }) => name === 'inbox.bringBack'))
+  await view.unmount()
+})
+
+test('an empty Inbox, no access, a Rejected token and Unreachable each say so (§6.5, §7.3)', async () => {
+  let view = await mount(panel, { host: stubWorker({ 'inbox.get': shown({ inbox: { rows: [], count: '0' } }) }).host })
+  assert.ok(view.find({ type: 'EmptyState', label: 'Inbox zero' }))
+  await view.unmount()
+
+  view = await mount(panel, { host: stubWorker({ 'inbox.get': shown({ noAccess: true, inbox: { rows: [], count: '0' } }) }).host })
+  assert.ok(view.find({ type: 'EmptyState', label: "No access to this repo's Sentry projects" }))
+  await view.unmount()
+
+  view = await mount(panel, {
+    host: stubWorker({ 'inbox.get': shown({ connection: { id: 'c1', name: 'OrcaSen', status: 'Rejected' } }) }).host
+  })
+  assert.ok(view.find({ type: 'EmptyState', label: 'Token rejected – replace token' }))
+  await view.press({ role: 'button', text: 'Replace token' })
+  assert.ok(view.find({ role: 'tab', text: 'Connections' }))
+  assert.equal(view.valueOf({ type: 'Tabs', label: 'Settings' }), 'connections')
+  await view.unmount()
+
+  // Unreachable keeps the cached list and says when it was last updated.
+  view = await mount(panel, {
+    host: stubWorker({ 'inbox.get': shown({ connection: { id: 'c1', name: 'OrcaSen', status: 'Unreachable' } }) }).host
+  })
+  assert.ok(view.find({ text: /^Sentry unreachable · last updated/ }))
+  assert.ok(view.find({ type: 'ListItem', label: 'Error 3' }))
+  await view.unmount()
+})
+
+test('the All tab loads when opened, with a count from Sentry, and loads more on request (§6.6, #64)', async () => {
+  const { host, sent } = stubWorker({
+    'inbox.get': shown(),
+    'inbox.all': (input: unknown) =>
+      (input as { cursor?: string }).cursor
+        ? { ok: true, rows: [row('8')], count: '100+', cursor: null }
+        : { ok: true, rows: [row('7', { substatus: 'ongoing' })], count: '100+', cursor: '0:100:0' }
+  })
+  const view = await mount(panel, { host })
+  assert.ok(!sent.some(({ name }) => name === 'inbox.all'))
+
+  await view.select({ type: 'Tabs', label: 'Queue' }, 'all')
+  assert.deepEqual(sent.filter(({ name }) => name === 'inbox.all').map(({ input }) => input), [{}])
+  assert.ok(view.find({ role: 'tab', text: 'All 100+' }))
+  assert.ok(view.find({ type: 'ListItem', label: 'Error 7' }))
+  assert.equal(view.find({ type: 'ListItem', label: 'Error 7' })?.props.icon, 'bug')
+
+  await view.press({ role: 'button', text: 'Load more' })
+  assert.deepEqual(sent.filter(({ name }) => name === 'inbox.all').map(({ input }) => input), [{}, { cursor: '0:100:0' }])
+  assert.ok(view.find({ type: 'ListItem', label: 'Error 8' }))
+  assert.ok(view.find({ type: 'ListItem', label: 'Error 7' }))
+  assert.equal(view.find({ role: 'button', text: 'Load more' }), null)
+  await view.unmount()
+})
+
+test('a new shown repo or poll from the worker shows again (§6.1)', async () => {
+  let answer: InboxView = NO_SHOWN_REPO
+  const { host } = stubWorker({ 'inbox.get': () => answer })
+  const view = await mount(panel, { host })
+  assert.ok(view.find({ text: 'Open a worktree in a repo that uses Sentry' }))
+
+  answer = shown()
+  await view.post('inbox.changed', {})
+  assert.ok(view.find({ text: 'Sentry · api' }))
+  await view.unmount()
+})

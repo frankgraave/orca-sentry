@@ -1,26 +1,10 @@
 // The Sentry panel (spec §7). It has no network: it asks the worker with plugin.request.
 // Orca strips the types and compiles the JSX when the panel loads.
-import {
-  atom,
-  Button,
-  EmptyState,
-  Heading,
-  IconButton,
-  plugin,
-  read,
-  Row,
-  set,
-  Skeleton,
-  Stack,
-  type PanelContext,
-  type ReadonlyAtom
-} from 'orca'
+import { atom, Button, plugin, read, Row, set, Stack, type PanelContext, type ReadonlyAtom } from 'orca'
+import { InboxScreen, loadInbox } from './inbox-screen'
 import './protocol'
 import { loadRepos } from './repos-tab'
 import { loadConnections, Settings, settingsTab } from './settings'
-
-/** The shown repo (§6.1); undefined until the worker answers, null when there is none. */
-const shownRepo = atom<null | undefined>(undefined)
 
 /** The screen on show (§7.2): the Inbox, or Settings. */
 const screen = atom<'inbox' | 'settings'>('inbox')
@@ -45,7 +29,7 @@ function takeTargetIfVisible(): void {
 export function setup(ctx: PanelContext): void {
   visible = ctx.visible
   targetWanted = true
-  void plugin.request('inbox.get').then((inbox) => set(shownRepo, inbox.shownRepo))
+  loadInbox()
   loadConnections()
   loadRepos()
   // Opening the panel runs automatic mapping for unmapped repos (§5.1 "When it runs").
@@ -56,7 +40,12 @@ export function setup(ctx: PanelContext): void {
       targetWanted = true
       takeTargetIfVisible()
     }),
-    plugin.on('connections.changed', loadConnections)
+    plugin.on('connections.changed', () => {
+      loadConnections()
+      // The Inbox shows the shown repo's Connection status.
+      loadInbox()
+    }),
+    plugin.on('inbox.changed', loadInbox)
   )
 }
 
@@ -74,20 +63,11 @@ export default function Panel() {
       <Settings />
     </Stack>
   ) : (
-    <Stack gap="md">
-      <Row justify="between" align="center">
-        <Heading>Sentry</Heading>
-        <IconButton icon="settings" label="Settings" variant="ghost" onPress={() => set(screen, 'settings')} />
-      </Row>
-      <Inbox />
-    </Stack>
-  )
-}
-
-function Inbox() {
-  return read(shownRepo) === undefined ? (
-    <Skeleton lines={3} label="Loading the Inbox" />
-  ) : (
-    <EmptyState icon="bug" title="Open a worktree in a repo that uses Sentry" />
+    <InboxScreen
+      openSettings={(tab) => {
+        if (tab) set(settingsTab, tab)
+        set(screen, 'settings')
+      }}
+    />
   )
 }

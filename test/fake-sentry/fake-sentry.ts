@@ -9,7 +9,8 @@ import type { Fixture } from '../../scripts/record-fixtures'
 
 const FIXTURES = new URL('../fixtures/sentry/', import.meta.url)
 
-/** A route as `METHOD /path/`, where a `{name}` segment matches any one segment. */
+/** A route as `METHOD /path/`, where a `{name}` segment matches any one segment. An optional
+ *  `?key=value&…` part matches only requests carrying those query values. */
 export type Route = `${'GET' | 'POST' | 'PUT' | 'DELETE'} /${string}`
 
 export type FakeResponse = { status: number; headers?: Record<string, string>; body?: unknown }
@@ -62,11 +63,9 @@ export async function startFakeSentry(): Promise<FakeSentry> {
       body: await bodyOf(request)
     })
     const method = request.method ?? 'GET'
-    const failure = takeFailure(failures, method, url.pathname)
+    const failure = takeFailure(failures, method, url)
     const answer =
-      failure ??
-      findRoute([...scripted].reverse(), method, url.pathname) ??
-      findRoute([...fixtures], method, url.pathname)
+      failure ?? findRoute([...scripted].reverse(), method, url) ?? findRoute([...fixtures], method, url)
     send(response, answer ?? NOT_FOUND)
   }
 
@@ -123,37 +122,43 @@ function withRegionUrl(value: unknown, url: string): unknown {
   )
 }
 
+/** The first matching route's answer; a route with a query is tried before one without. */
 function findRoute(
   routes: readonly (readonly [Route, FakeResponse])[],
   method: string,
-  path: string
+  url: URL
 ): FakeResponse | undefined {
-  for (const [route, response] of routes) {
-    if (matches(route, method, path)) return response
+  const withQuery = routes.filter(([route]) => route.includes('?'))
+  const plain = routes.filter(([route]) => !route.includes('?'))
+  for (const [route, response] of [...withQuery, ...plain]) {
+    if (matches(route, method, url)) return response
   }
   return undefined
 }
 
-function takeFailure(
-  failures: Map<Route, FakeResponse[]>,
-  method: string,
-  path: string
-): FakeResponse | undefined {
+function takeFailure(failures: Map<Route, FakeResponse[]>, method: string, url: URL): FakeResponse | undefined {
   for (const [route, queue] of failures) {
-    if (queue.length > 0 && matches(route, method, path)) return queue.shift()
+    if (queue.length > 0 && matches(route, method, url)) return queue.shift()
   }
   return undefined
 }
 
-function matches(route: Route, method: string, path: string): boolean {
-  const [routeMethod, routePath] = route.split(' ') as [string, string]
+function matches(route: Route, method: string, url: URL): boolean {
+  const space = route.indexOf(' ')
+  const routeMethod = route.slice(0, space)
+  const [routePath, routeQuery] = route.slice(space + 1).split('?') as [string, string | undefined]
   if (routeMethod !== method) return false
   const want = routePath.split('/')
-  const got = path.split('/')
-  return (
+  const got = url.pathname.split('/')
+  const pathMatches =
     want.length === got.length &&
     want.every((segment, i) => (segment.startsWith('{') && segment.endsWith('}')) || segment === got[i])
-  )
+  if (!pathMatches || routeQuery === undefined) return pathMatches
+  // Each wanted value must be among the request's values for that key.
+  return routeQuery.split('&').every((pair) => {
+    const [key, value = ''] = pair.split('=') as [string, string | undefined]
+    return url.searchParams.getAll(key).includes(value)
+  })
 }
 
 function queryOf(url: URL): Record<string, string | string[]> {

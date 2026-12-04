@@ -89,3 +89,24 @@ test('a scripted failure answers the next request, then the route answers as bef
     await sentry.close()
   }
 })
+
+test('a route with a query answers only requests carrying those query values', async () => {
+  const sentry = await startFakeSentry()
+  try {
+    const issues = 'GET /api/0/organizations/{org}/issues/' as const
+    sentry.set(issues, [{ id: 'inbox' }])
+    sentry.set(`${issues}?query=is:unresolved assigned:me`, [{ id: 'mine' }])
+
+    const url = `${sentry.url}/api/0/organizations/acme/issues/?project=1&project=2&query=`
+    const mine = await fetch(`${url}${encodeURIComponent('is:unresolved assigned:me')}`)
+    assert.deepEqual(await mine.json(), [{ id: 'mine' }])
+    const inbox = await fetch(`${url}${encodeURIComponent('is:unresolved is:unassigned')}`)
+    assert.deepEqual(await inbox.json(), [{ id: 'inbox' }])
+
+    sentry.fail(`${issues}?query=is:unresolved assigned:me`, { status: 503 })
+    assert.equal((await fetch(`${url}${encodeURIComponent('is:unresolved assigned:me')}`)).status, 503)
+    assert.equal((await fetch(`${url}${encodeURIComponent('is:unresolved')}`)).status, 200)
+  } finally {
+    await sentry.close()
+  }
+})

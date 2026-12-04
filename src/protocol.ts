@@ -34,6 +34,34 @@ declare module 'orca' {
   /** One Connection a repo could be mapped under, with the projects that matched. */
   type RepoCandidate = { connection: { id: string; name: string }; projects: SentryProjectView[] }
 
+  /** One Sentry issue's row on the Inbox screen (§7.3). `file` has no line yet (#63). */
+  type IssueRow = {
+    id: string
+    shortId: string
+    title: string
+    substatus: string | null
+    file: string | null
+    events: number
+    lastSeen: string
+  }
+  /** One tab's rows and its count: "100+" when Sentry has more than one page (§6.6). */
+  type IssueQueue = { rows: IssueRow[]; count: string }
+  /** What the Inbox screen shows (§7.3). `inbox` and `mine` are null until the first poll answers. */
+  type InboxView = {
+    shownRepo: { projectId: string; name: string } | null
+    shownWorktree: { id: string; name: string } | null
+    /** The shown repo's Connection, for the Rejected and Unreachable states. */
+    connection: { id: string; name: string; status: ConnectionView['status'] } | null
+    /** When the cache was last filled (ms), for "Updated X ago" (§6.3). */
+    updatedAt: number | null
+    inbox: IssueQueue | null
+    mine: IssueQueue | null
+    /** Sentry issues in the Inbox hidden by a Skip, for "N skipped · bring back" (§7.3). */
+    skipped: number
+    /** Every mapped project answered 403 (§6.5). */
+    noAccess: boolean
+  }
+
   interface PluginRequests {
     /** Runs automatic mapping for every unmapped repo (§5.1); the panel asks when it opens. */
     'repos.scan': { output: { ok: true } }
@@ -81,9 +109,20 @@ declare module 'orca' {
     }
     /** Deletes the Connection, its token and what `connections.removal` counted (§4.4). */
     'connections.remove': { input: { id: string }; output: { ok: true } }
-    /** What the Inbox screen shows. There is no shown repo until a mapped repo has had focus
-     *  (§6.1); focus tracking isn't built yet, so it is always null for now. */
-    'inbox.get': { output: { shownRepo: null } }
+    /** What the Inbox screen shows (§7.3); there is no shown repo until a mapped repo has had focus (§6.1). */
+    'inbox.get': { output: InboxView }
+    /** The refresh icon: polls now, through waits, retrying skipped projects (§6.2, §6.5). */
+    'inbox.refresh': { output: InboxView }
+    /** One page of the All tab: the shown repo's unresolved Sentry issues, last seen first (§6.3, §6.6).
+     *  `cursor` is the next page's, null on the last page. */
+    'inbox.all': {
+      input: { cursor?: string }
+      output: { ok: true; rows: IssueRow[]; count: string; cursor: string | null } | Refused
+    }
+    /** Skips a Sentry issue in the Inbox for 24 h (§7.3). */
+    'inbox.skip': { input: { issueId: string }; output: { ok: true } | Refused }
+    /** "bring back": ends the Skips hiding issues of the shown repo's Inbox (§7.3). */
+    'inbox.bringBack': { output: { ok: true } }
     /** The pending target a status bar click left (§6.7), cleared by taking it. */
     'panel.takeTarget': { output: { target: PanelScreen | null } }
   }
@@ -94,5 +133,7 @@ declare module 'orca' {
     'connections.changed': Record<string, never>
     /** A Repo mapping or Repo state changed; the panel lists the repos again. */
     'repos.changed': Record<string, never>
+    /** The shown repo or its cached queues changed; the panel asks for the Inbox again. */
+    'inbox.changed': Record<string, never>
   }
 }

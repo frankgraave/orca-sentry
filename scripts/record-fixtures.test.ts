@@ -55,11 +55,16 @@ test('records each endpoint from sentry.io and the org region, with people and t
     region.set('GET /api/0/organizations/{org}/code-mappings/', [{ id: '3', projectId: '11', repoId: '7' }])
     region.set('GET /api/0/organizations/{org}/projects/', [{ id: '11', slug: 'api' }])
     region.set('GET /api/0/projects/{org}/{proj}/repo/', [{ repositoryId: '7', repoName: 'acme/api' }])
+    region.set('GET /api/0/organizations/{org}/issues/', [{ id: '5', shortId: 'API-1', assignedTo: PERSON }], {
+      status: 200,
+      headers: { 'X-Hits': '1' }
+    })
 
     await recordFixtures({ baseUrl: sentry.url, token: TOKEN, outDir: out })
 
     assert.deepEqual((await readdir(out)).sort(), [
       'code-mappings.json',
+      'issues.json',
       'organization.json',
       'organizations.json',
       'project-repo.json',
@@ -83,6 +88,15 @@ test('records each endpoint from sentry.io and the org region, with people and t
       headers: { link: '<x>; rel="next"; results="false"', 'x-hits': '1' },
       body: [{ id: '7', name: 'acme/api' }]
     })
+    const issues = JSON.parse(await readFile(join(out, 'issues.json'), 'utf8'))
+    assert.equal(issues.route, 'GET /api/0/organizations/{org}/issues/')
+    assert.deepEqual(issues.body[0].assignedTo, SCRUBBED_PERSON)
+    assert.deepEqual(region.requests.at(-1)?.query, {
+      project: '-1',
+      query: 'is:unresolved',
+      sort: 'date',
+      limit: '100'
+    })
     const projectRepo = JSON.parse(await readFile(join(out, 'project-repo.json'), 'utf8'))
     assert.equal(projectRepo.route, 'GET /api/0/projects/{org}/{proj}/repo/')
 
@@ -102,7 +116,8 @@ test('records each endpoint from sentry.io and the org region, with people and t
         '/api/0/organizations/acme/repos/',
         '/api/0/organizations/acme/code-mappings/',
         '/api/0/organizations/acme/projects/',
-        '/api/0/projects/acme/api/repo/'
+        '/api/0/projects/acme/api/repo/',
+        '/api/0/organizations/acme/issues/'
       ]
     )
     for (const request of [...sentry.requests, ...region.requests]) {
